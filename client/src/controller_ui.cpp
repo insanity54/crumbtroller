@@ -105,8 +105,8 @@ bool ControllerView::init(std::string &error) {
   svgH_ = image->height > 0 ? image->height : svgH_;
 
   constexpr float scale = 5.0f;
-  int w = std::max(1, static_cast<int>(std::ceil(svgW_ * scale)));
-  int h = std::max(1, static_cast<int>(std::ceil(svgH_ * scale)));
+  int w = (std::max)(1, static_cast<int>(std::ceil(svgW_ * scale)));
+  int h = (std::max)(1, static_cast<int>(std::ceil(svgH_ * scale)));
   std::vector<unsigned char> pixels(static_cast<size_t>(w) * h * 4, 0);
 
   NSVGrasterizer *rast = nsvgCreateRasterizer();
@@ -149,7 +149,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
                           bool allowInput) {
   ImVec2 avail = ImGui::GetContentRegionAvail();
   if (avail.x < 80 || avail.y < 80) return false;
-  float scale = std::min(avail.x / svgW_, avail.y / svgH_);
+  float scale = (std::min)(avail.x / svgW_, avail.y / svgH_);
   ImVec2 imgSize(svgW_ * scale, svgH_ * scale);
   ImVec2 cursor = ImGui::GetCursorScreenPos();
   ImVec2 origin(cursor.x + (avail.x - imgSize.x) * 0.5f,
@@ -213,7 +213,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     } else if (hovered) {
       dl->AddCircle(center, radius + 1.0f, kHover, 1.25f);
     }
-    float fs = std::max(7.0f, std::min(radius * (std::strlen(b.label) > 1 ? 0.95f : 1.25f), 14.0f));
+    float fs = (std::max)(7.0f, (std::min)(radius * (std::strlen(b.label) > 1 ? 0.95f : 1.25f), 14.0f));
     centeredText(dl, center, fs,
                  b.darkLabel ? IM_COL32(20, 22, 26, 255) : IM_COL32(248, 250, 255, 255),
                  b.label, IM_COL32(0, 0, 0, 110));
@@ -249,7 +249,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       dl->AddRect(aa, bb, kHover, 1.5f * scale, 0, 1.0f);
     }
     if (hovered || active) {
-      float fs = std::max(7.0f, std::min(3.0f * scale, 11.0f));
+      float fs = (std::max)(7.0f, (std::min)(3.0f * scale, 11.0f));
       centeredText(dl, P(d.hx, d.hy), fs,
                    active ? IM_COL32(16, 34, 22, 255) : IM_COL32(235, 239, 248, 255),
                    d.label);
@@ -271,7 +271,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     dl->AddRectFilled(a, b, fill, 2.5f * scale);
     dl->AddRect(a, b, border, 2.5f * scale, 0, active ? 2.0f : 1.0f);
     centeredText(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f),
-                 std::max(8.0f, std::min(4.0f * scale, 14.0f)),
+                 (std::max)(8.0f, (std::min)(4.0f * scale, 14.0f)),
                  active ? IM_COL32(14, 32, 20, 255) : IM_COL32(230, 234, 244, 255),
                  p.label);
     ImGui::PopID();
@@ -298,8 +298,8 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       }
       int nx = static_cast<int>(std::lround(dx / kStickTravel * 100.0f));
       int ny = static_cast<int>(std::lround(-dy / kStickTravel * 100.0f));
-      nx = std::max(-100, std::min(100, nx));
-      ny = std::max(-100, std::min(100, ny));
+      nx = (std::max)(-100, (std::min)(100, nx));
+      ny = (std::max)(-100, (std::min)(100, ny));
       if (manual.x != nx || manual.y != ny) {
         manual.x = nx;
         manual.y = ny;

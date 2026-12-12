@@ -114,6 +114,9 @@ endif()
 
 if(WIN32)
   target_link_libraries(crumbtroller PRIVATE ws2_32)
+  target_compile_definitions(crumbtroller PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_compile_definitions(imgui PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_compile_definitions(nanosvg PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
 if(MSVC)

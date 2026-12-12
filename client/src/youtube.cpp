@@ -44,7 +44,7 @@ void Quota::resetIfExpired(int64_t nowSec) {
 }
 
 int Quota::remaining() const {
-  return std::max(0, kBudget - used);
+  return (std::max)(0, kBudget - used);
 }
 
 bool Quota::canSpend(int cost, int64_t nowSec) {
@@ -421,7 +421,7 @@ std::string apiReason(const json::Value *root) {
 void sleepInterruptible(std::atomic<bool> &stop, std::condition_variable &cv,
                         std::mutex &mu, int ms) {
   std::unique_lock<std::mutex> lock(mu);
-  cv.wait_for(lock, std::chrono::milliseconds(std::max(0, ms)),
+  cv.wait_for(lock, std::chrono::milliseconds((std::max)(0, ms)),
               [&] { return stop.load(); });
 }
 

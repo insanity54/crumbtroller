@@ -124,9 +124,9 @@ bool load(AppConfig &config, const std::string &path, std::string &error) {
     else if (key == "refresh_token") config.refreshToken = util::unescapeField(value);
     else if (key == "token_expiry") config.tokenExpiry = std::atoll(value.c_str());
     else if (key == "quota_window_start") config.quotaWindowStart = std::atoll(value.c_str());
-    else if (key == "quota_used") config.quotaUsed = std::max(0, std::atoi(value.c_str()));
-    else if (key == "window_w") config.windowW = std::max(360, std::atoi(value.c_str()));
-    else if (key == "window_h") config.windowH = std::max(420, std::atoi(value.c_str()));
+    else if (key == "quota_used") config.quotaUsed = (std::max)(0, std::atoi(value.c_str()));
+    else if (key == "window_w") config.windowW = (std::max)(360, std::atoi(value.c_str()));
+    else if (key == "window_h") config.windowH = (std::max)(420, std::atoi(value.c_str()));
     else if (key == "mapping") {
       auto f = splitTabs(value);
       if (f.size() != 7) {

@@ -202,10 +202,10 @@ void App::triggerMapping(const cfg::Mapping &m, double now) {
     actions_.clear();
     return;
   }
-  double expires = now + std::max(20, m.durationMs) / 1000.0;
+  double expires = now + (std::max)(20, m.durationMs) / 1000.0;
   for (auto &a : actions_) {
     if (a.buttons == m.buttons && a.x == m.x && a.y == m.y) {
-      a.expiresAt = std::max(a.expiresAt, expires);
+      a.expiresAt = (std::max)(a.expiresAt, expires);
       return;
     }
   }
@@ -396,7 +396,7 @@ void App::drawSerialBar() {
 void App::drawDashboard(ctrl::State effective) {
   float footer = 58.0f;
   float available = ImGui::GetContentRegionAvail().y;
-  float viewHeight = std::max(120.0f, available - footer);
+  float viewHeight = (std::max)(120.0f, available - footer);
   ImGui::BeginChild("##controllerView", ImVec2(0, viewHeight), false,
                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove);
   controller_.draw(manual_, effective, focused_);
@@ -622,7 +622,7 @@ void App::drawMappings(double now) {
     ImGui::EndPopup();
   }
 
-  float tableH = std::max(90.0f, ImGui::GetContentRegionAvail().y - 20.0f);
+  float tableH = (std::max)(90.0f, ImGui::GetContentRegionAvail().y - 20.0f);
   ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
                           ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable;
   if (ImGui::BeginTable("##mappings", 8, flags, ImVec2(0, tableH))) {

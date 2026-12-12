@@ -30,7 +30,7 @@ inline bool iequals(std::string_view a, std::string_view b) {
 }
 
 inline int clampInt(int v, int lo, int hi) {
-  return std::max(lo, std::min(hi, v));
+  return (std::max)(lo, (std::min)(hi, v));
 }
 
 inline std::string percentEncode(std::string_view s) {

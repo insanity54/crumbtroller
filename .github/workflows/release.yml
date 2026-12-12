@@ -92,7 +92,7 @@ jobs:
       - name: Build (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: cmake --build build -j 4
+        run: cmake --build build -j 4 --verbose 2>&1 | tee build-windows.log; exit ${PIPESTATUS[0]}
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
