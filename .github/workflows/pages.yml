@@ -36,6 +36,8 @@ jobs:
           mkdir -p docs/content
           printf '%s\n' '---' 'title: "crumbtroller"' '---' > docs/content/_index.md
           cat README.md >> docs/content/_index.md
+          if [ -f docs/pp.md ]; then printf '%s\n' '---' 'title: "Privacy Policy"' 'layout: "legal"' '---' > docs/content/pp.md && tail -n +2 docs/pp.md >> docs/content/pp.md; fi
+          if [ -f docs/tos.md ]; then printf '%s\n' '---' 'title: "Terms of Service"' 'layout: "legal"' '---' > docs/content/tos.md && tail -n +2 docs/tos.md >> docs/content/tos.md; fi
 
       - name: Build
         run: hugo --source docs --minify

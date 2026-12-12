@@ -1,0 +1,16 @@
+{{ define "main" }}
+<main class="doc" style="padding-top:40px;">
+  <div class="wrap" style="max-width:900px;">
+    <article class="prose">
+      <div class="prose-header">
+        <p class="eyebrow">legal</p>
+        <h2 class="section-title" style="margin-bottom:0;">{{ .Title }}</h2>
+      </div>
+      <div class="prose-body">
+        {{ .Content }}
+        <p style="margin-top:28px;"><a href="/">← Back to home</a></p>
+      </div>
+    </article>
+  </div>
+</main>
+{{ end }}
