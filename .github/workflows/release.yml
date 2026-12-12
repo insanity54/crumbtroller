@@ -98,32 +98,34 @@ jobs:
             cp -r curl-8.12.1_1-win64-mingw/* /opt/windeps/
 
             mkdir -p /opt/windeps/lib/cmake/SDL2
-            cat > /opt/windeps/lib/cmake/SDL2/SDL2Config.cmake <<CFG
-set(SDL2_INCLUDE_DIRS "/opt/windeps/include" "/opt/windeps/include/SDL2")
-set(SDL2_LIBRARIES "/opt/windeps/lib/libSDL2.dll.a" "/opt/windeps/lib/libSDL2main.a")
-if(NOT TARGET SDL2::SDL2)
-  add_library(SDL2::SDL2 UNKNOWN IMPORTED)
-  set_target_properties(SDL2::SDL2 PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2.dll.a" INTERFACE_INCLUDE_DIRECTORIES "/opt/windeps/include;/opt/windeps/include/SDL2")
-endif()
-if(NOT TARGET SDL2::SDL2main)
-  add_library(SDL2::SDL2main UNKNOWN IMPORTED)
-  set_target_properties(SDL2::SDL2main PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2main.a")
-endif()
-set(SDL2_FOUND TRUE)
-CFG
+            cat > /opt/windeps/lib/cmake/SDL2/SDL2Config.cmake <<'CFG'
+            set(SDL2_INCLUDE_DIRS "/opt/windeps/include" "/opt/windeps/include/SDL2")
+            set(SDL2_LIBRARIES "/opt/windeps/lib/libSDL2.dll.a" "/opt/windeps/lib/libSDL2main.a")
+            if(NOT TARGET SDL2::SDL2)
+              add_library(SDL2::SDL2 UNKNOWN IMPORTED)
+              set_target_properties(SDL2::SDL2 PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2.dll.a" INTERFACE_INCLUDE_DIRECTORIES "/opt/windeps/include;/opt/windeps/include/SDL2")
+            endif()
+            if(NOT TARGET SDL2::SDL2main)
+              add_library(SDL2::SDL2main UNKNOWN IMPORTED)
+              set_target_properties(SDL2::SDL2main PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2main.a")
+            endif()
+            set(SDL2_FOUND TRUE)
+            CFG
+            sed -i 's/^            //' /opt/windeps/lib/cmake/SDL2/SDL2Config.cmake
 
-            cat > /tmp/toolchain.cmake <<TC
-set(CMAKE_SYSTEM_NAME Windows)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
-set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
-set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
-set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
-set(CMAKE_FIND_ROOT_PATH /opt/windeps /usr/x86_64-w64-mingw32)
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-TC
+            cat > /tmp/toolchain.cmake <<'TC'
+            set(CMAKE_SYSTEM_NAME Windows)
+            set(CMAKE_SYSTEM_PROCESSOR x86_64)
+            set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
+            set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
+            set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
+            set(CMAKE_FIND_ROOT_PATH /opt/windeps /usr/x86_64-w64-mingw32)
+            set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+            set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+            set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+            set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+            TC
+            sed -i 's/^            //' /tmp/toolchain.cmake
 
             cd /src
             cmake -S client -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=/tmp/toolchain.cmake -DSDL2_DIR=/opt/windeps/lib/cmake/SDL2 -DCMAKE_PREFIX_PATH=/opt/windeps
