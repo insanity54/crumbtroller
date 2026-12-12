@@ -31,6 +31,11 @@ jobs:
             os: ubuntu-22.04
             archive: tar.gz
             exe: crumbtroller
+          - name: windows-x86_64
+            os: windows-2022
+            archive: zip
+            exe: crumbtroller.exe
+            experimental: true
 
     steps:
       - name: Checkout
@@ -42,13 +47,56 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake libsdl2-dev libgl1-mesa-dev libcurl4-openssl-dev zlib1g-dev
 
+      - name: Install deps (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install cmake sdl2 curl || true
+
+      - name: Setup MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkg-config
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-curl
+            mingw-w64-x86_64-zlib
+
       - name: Configure (Linux)
         if: runner.os == 'Linux'
         run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release
 
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cmake -S client -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
       - name: Build (Linux/macOS)
         if: runner.os != 'Windows'
         run: cmake --build build -j 4
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cmake --build build -j 4 --verbose 2>&1 | tee build-windows.log; exit ${PIPESTATUS[0]}
+
+      - name: Upload Windows build log
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: build-windows.log
+          if-no-files-found: ignore
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -60,6 +108,40 @@ jobs:
           chmod +x dist/crumbtroller/crumbtroller
           tar -C dist -czf crumbtroller-${{ matrix.name }}.tar.gz crumbtroller
 
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist/crumbtroller
+          cp build/crumbtroller dist/crumbtroller/
+          cp README.md dist/crumbtroller/ || true
+          cp logo.png dist/crumbtroller/ || true
+          chmod +x dist/crumbtroller/crumbtroller
+          (cd dist && zip -r ../crumbtroller-${{ matrix.name }}.zip crumbtroller)
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/crumbtroller
+          cp build/crumbtroller.exe dist/crumbtroller/
+          # Bundle MinGW runtime DLLs so it runs on stock Windows.
+          ldd dist/crumbtroller/crumbtroller.exe | awk '/\/mingw64\// {print $3}' | while read -r dll; do
+            [ -f "$dll" ] && cp -u "$dll" dist/crumbtroller/ || true
+          done
+          for dll in SDL2.dll libcurl-4.dll zlib1.dll libbrotlidec.dll libbrotlicommon.dll libbrotlienc.dll libidn2-0.dll \
+                     libnghttp2-14.dll libnghttp3-9.dll libpsl-5.dll libssh2-1.dll libssl-3-x64.dll libcrypto-3-x64.dll \
+                     libzstd.dll libunistring-5.dll libiconv-2.dll libintl-8.dll libwinpthread-1.dll \
+                     libgcc_s_seh-1.dll libstdc++-6.dll libssp-0.dll libpcre2-8-0.dll; do
+            for p in /mingw64/bin/$dll; do
+              if [ -f "$p" ]; then cp -u "$p" dist/crumbtroller/; break; fi
+            done
+          done
+          cp README.md dist/crumbtroller/ || true
+          cp logo.png dist/crumbtroller/ || true
+          cd dist && powershell.exe -NoProfile -Command "Compress-Archive -Path 'crumbtroller' -DestinationPath '../crumbtroller-${{ matrix.name }}.zip' -Force"
+          ls -lh ../crumbtroller-${{ matrix.name }}.zip
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -69,90 +151,9 @@ jobs:
             crumbtroller-${{ matrix.name }}.zip
           if-no-files-found: error
 
-  build-windows:
-    name: Build (windows-x86_64)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Build Windows (MinGW cross-compile)
-        run: |
-          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/src -w /src ubuntu:24.04 bash -lc '
-            set -euo pipefail
-            apt-get update
-            apt-get install -y --no-install-recommends \
-              ca-certificates curl git cmake ninja-build pkg-config python3 make zip nsis \
-              g++-mingw-w64-x86-64 gcc-mingw-w64-x86-64
-
-            mkdir -p /opt/windeps /work
-            cd /work
-            # SDL2 (MinGW dev package)
-            curl -L -o sdl2.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-devel-2.30.11-mingw.tar.gz
-            tar -xzf sdl2.tar.gz
-            cp -r SDL2-2.30.11/x86_64-w64-mingw32/* /opt/windeps/
-
-            # curl for Windows (MinGW build) + deps
-            curl -L -o curl.zip https://curl.se/windows/dl-8.12.1_1/curl-8.12.1_1-win64-mingw.zip
-            unzip -q curl.zip
-            cp -r curl-8.12.1_1-win64-mingw/* /opt/windeps/
-
-            mkdir -p /opt/windeps/lib/cmake/SDL2
-            cat > /opt/windeps/lib/cmake/SDL2/SDL2Config.cmake <<'CFG'
-            set(SDL2_INCLUDE_DIRS "/opt/windeps/include" "/opt/windeps/include/SDL2")
-            set(SDL2_LIBRARIES "/opt/windeps/lib/libSDL2.dll.a" "/opt/windeps/lib/libSDL2main.a")
-            if(NOT TARGET SDL2::SDL2)
-              add_library(SDL2::SDL2 UNKNOWN IMPORTED)
-              set_target_properties(SDL2::SDL2 PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2.dll.a" INTERFACE_INCLUDE_DIRECTORIES "/opt/windeps/include;/opt/windeps/include/SDL2")
-            endif()
-            if(NOT TARGET SDL2::SDL2main)
-              add_library(SDL2::SDL2main UNKNOWN IMPORTED)
-              set_target_properties(SDL2::SDL2main PROPERTIES IMPORTED_LOCATION "/opt/windeps/lib/libSDL2main.a")
-            endif()
-            set(SDL2_FOUND TRUE)
-            CFG
-            sed -i 's/^            //' /opt/windeps/lib/cmake/SDL2/SDL2Config.cmake
-
-            cat > /tmp/toolchain.cmake <<'TC'
-            set(CMAKE_SYSTEM_NAME Windows)
-            set(CMAKE_SYSTEM_PROCESSOR x86_64)
-            set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
-            set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
-            set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
-            set(CMAKE_FIND_ROOT_PATH /opt/windeps /usr/x86_64-w64-mingw32)
-            set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-            set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-            set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-            set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-            TC
-            sed -i 's/^            //' /tmp/toolchain.cmake
-
-            cd /src
-            cmake -S client -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=/tmp/toolchain.cmake -DSDL2_DIR=/opt/windeps/lib/cmake/SDL2 -DCMAKE_PREFIX_PATH=/opt/windeps
-            cmake --build build-win -j 4
-            mkdir -p dist/crumbtroller
-            cp build-win/crumbtroller.exe dist/crumbtroller/
-            cp /opt/windeps/bin/SDL2.dll dist/crumbtroller/ || true
-            cp /opt/windeps/bin/libcurl-x64.dll dist/crumbtroller/ 2>/dev/null || cp /opt/windeps/bin/libcurl*.dll dist/crumbtroller/ 2>/dev/null || true
-            for dll in libwinpthread-1.dll libgcc_s_seh-1.dll libstdc++-6.dll; do
-              find /usr/lib/gcc/x86_64-w64-mingw32 -name "$dll" -exec cp {} dist/crumbtroller/ \; 2>/dev/null || true
-              find /usr/x86_64-w64-mingw32 -name "$dll" -exec cp {} dist/crumbtroller/ \; 2>/dev/null || true
-            done
-            cp README.md dist/crumbtroller/ || true
-            cp logo.png dist/crumbtroller/ || true
-            cd dist && zip -r ../crumbtroller-windows-x86_64.zip crumbtroller
-          '
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: crumbtroller-windows-x86_64
-          path: crumbtroller-windows-x86_64.zip
-          if-no-files-found: error
-
   publish:
     name: Publish nightly release
-    needs: [build, build-windows]
+    needs: build
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
