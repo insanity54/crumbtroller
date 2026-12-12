@@ -17,6 +17,17 @@ find_package(SDL2 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
+
+# MSYS2/MinGW SDL2 package exports SDL2::SDL2 and sometimes SDL2::SDL2main.
+# Resolve to a usable target name for cross-environment builds.
+set(SDL2_TARGET "")
+if(TARGET SDL2::SDL2)
+  set(SDL2_TARGET SDL2::SDL2)
+elseif(TARGET SDL2::SDL2-static)
+  set(SDL2_TARGET SDL2::SDL2-static)
+else()
+  message(FATAL_ERROR "SDL2 package found but no SDL2::SDL2 target is available")
+endif()
 # Optional: used only to inflate the embedded logo.png for the window icon.
 # Builds without zlib still compile and run (just without the custom icon).
 find_package(ZLIB)
@@ -83,7 +94,10 @@ target_include_directories(imgui PUBLIC
   ${imgui_SOURCE_DIR}
   ${imgui_SOURCE_DIR}/backends
   ${imgui_SOURCE_DIR}/misc/cpp)
-target_link_libraries(imgui PUBLIC SDL2::SDL2 OpenGL::GL)
+target_link_libraries(imgui PUBLIC ${SDL2_TARGET} OpenGL::GL)
+if(WIN32 AND TARGET SDL2::SDL2main)
+  target_link_libraries(imgui PUBLIC SDL2::SDL2main)
+endif()
 
 add_library(nanosvg STATIC src/svg.cpp)
 target_include_directories(nanosvg PUBLIC ${nanosvg_SOURCE_DIR}/src)
@@ -105,7 +119,10 @@ target_include_directories(crumbtroller PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(crumbtroller PRIVATE
-  imgui nanosvg SDL2::SDL2 OpenGL::GL CURL::libcurl Threads::Threads)
+  imgui nanosvg ${SDL2_TARGET} OpenGL::GL CURL::libcurl Threads::Threads)
+if(WIN32 AND TARGET SDL2::SDL2main)
+  target_link_libraries(crumbtroller PRIVATE SDL2::SDL2main)
+endif()
 
 if(ZLIB_FOUND)
   target_link_libraries(crumbtroller PRIVATE ZLIB::ZLIB)
