@@ -35,14 +35,12 @@ jobs:
             os: windows-2022
             archive: zip
             exe: crumbtroller.exe
-            experimental: true
           # macOS build temporarily disabled: runner/job cancellation was preventing
           # releases from publishing. Re-enable when macOS CI is stable.
           # - name: macos-arm64
           #   os: macos-14
           #   archive: zip
           #   exe: crumbtroller
-          #   experimental: true
 
     steps:
       - name: Checkout
@@ -120,17 +118,20 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: |
+          set -euo pipefail
           mkdir -p dist/crumbtroller
           cp build/crumbtroller.exe dist/crumbtroller/
-          # Bundle MinGW runtime DLLs so it runs on stock Windows.
-          ldd dist/crumbtroller/crumbtroller.exe | grep -i mingw64 | awk '{print $3}' | xargs -I{} cp -u {} dist/crumbtroller/ || true
-          # Also grab the common SDL2/curl/zlib DLLs by name if present.
-          for dll in SDL2.dll libcurl-4.dll zlib1.dll libbrotlidec.dll libbrotlicommon.dll libidn2-0.dll \
-                     libnghttp2-14.dll libpsl-5.dll libssh2-1.dll libssl-3-x64.dll libcrypto-3-x64.dll \
+          # Bundle dependent DLLs so it runs on stock Windows.
+          ldd dist/crumbtroller/crumbtroller.exe | awk '/mingw64|ucrt64|clang64/ {print $3}' | while read -r dll; do
+            [ -f "$dll" ] && cp -u "$dll" dist/crumbtroller/ || true
+          done
+          for dll in SDL2.dll libcurl-4.dll zlib1.dll libbrotlidec.dll libbrotlicommon.dll libbrotlienc.dll libidn2-0.dll \
+                     libnghttp2-14.dll libnghttp3-9.dll libpsl-5.dll libssh2-1.dll libssl-3-x64.dll libcrypto-3-x64.dll \
                      libzstd.dll libunistring-5.dll libiconv-2.dll libintl-8.dll libwinpthread-1.dll \
-                     libgcc_s_seh-1.dll libstdc++-6.dll; do
-            p=$(command -v $dll 2>/dev/null || true)
-            if [ -n "$p" ]; then cp -u "$p" dist/crumbtroller/; fi
+                     libgcc_s_seh-1.dll libstdc++-6.dll libssp-0.dll; do
+            for p in "/mingw64/bin/$dll" "/ucrt64/bin/$dll" "/clang64/bin/$dll"; do
+              if [ -f "$p" ]; then cp -u "$p" dist/crumbtroller/; break; fi
+            done
           done
           cp README.md dist/crumbtroller/ || true
           cp logo.png dist/crumbtroller/ || true
