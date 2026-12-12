@@ -123,7 +123,7 @@ size_t writeStream(char *ptr, size_t size, size_t nmemb, void *userdata) {
   const size_t n = size * nmemb;
   st->sawData = true;
   if (st->body && st->body->size() < 65536) {
-    st->body->append(ptr, std::min(n, static_cast<size_t>(65536 - st->body->size())));
+    st->body->append(ptr, (std::min)(n, static_cast<size_t>(65536 - st->body->size())));
   }
   if (st->onData && !(*st->onData)(ptr, n)) return 0;  // abort transfer
   return n;

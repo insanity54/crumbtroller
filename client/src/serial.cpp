@@ -5,6 +5,9 @@
 #include <cstring>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -178,7 +181,7 @@ void SerialPort::drain() {
   if (!ClearCommError(static_cast<HANDLE>(handle_), &errors, &stat)) return;
   DWORD avail = stat.cbInQue;
   if (avail == 0) return;
-  DWORD want = std::min<DWORD>(avail, sizeof(buf));
+  DWORD want = (std::min)<DWORD>(avail, static_cast<DWORD>(sizeof(buf)));
   DWORD got = 0;
   if (ReadFile(static_cast<HANDLE>(handle_), buf, want, &got, nullptr)) {
     rx_.append(buf, got);
