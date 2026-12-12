@@ -1,0 +1,5 @@
+Reference,Qty,Value,Description,Manufacturer,MPN,Digikey/Notes,URL
+U1,1,RP2040-Zero,RP2040 dev board (3.3V logic; 2MB flash),Waveshare,RP2040-Zero,,"https://www.waveshare.com/rp2040-zero.htm"
+J_N64,1,1x03,Controller port connector/cable interface (3.3V/DATA/GND) - verify pinout,TBD,TBD,Choose footprint matching your N64 cable/plug,
+R1,1,220R,Series resistor on N64 DATA (100-330R acceptable),Generic,0805 220R,Place close to RP2040 GP2,
+D1,1,PESD3V3L1BA,Low-capacitance ESD protector for 3.3V data line (<1pF preferred),Nexperia,"PESD3V3L1BA,215",1727-3826-1-ND or equivalent low-C ESD diode,https://www.nexperia.com/product/PESD3V3L1BA

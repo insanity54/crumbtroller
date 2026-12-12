@@ -1,0 +1,776 @@
+#include "youtube.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <map>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <string_view>
+
+#include "common.h"
+#include "http.h"
+#include "json.h"
+#include "logo_asset.h"
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace yt {
+namespace {
+
+#ifdef _WIN32
+using Socket = SOCKET;
+constexpr Socket kInvalidSocket = INVALID_SOCKET;
+void closeSocket(Socket s) { closesocket(s); }
+void ensureSocketRuntime() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    WSADATA data{};
+    WSAStartup(MAKEWORD(2, 2), &data);
+  });
+}
+#else
+using Socket = int;
+constexpr Socket kInvalidSocket = -1;
+void closeSocket(Socket s) { ::close(s); }
+void ensureSocketRuntime() {}
+#endif
+
+std::string randomState() {
+  std::random_device rd;
+  std::mt19937_64 gen(rd());
+  uint64_t a = gen();
+  uint64_t b = gen();
+  char buf[40];
+  std::snprintf(buf, sizeof(buf), "%016llx%016llx",
+                static_cast<unsigned long long>(a),
+                static_cast<unsigned long long>(b));
+  return buf;
+}
+
+bool parseLoopbackRedirect(const std::string &uri, uint16_t &port, std::string &error) {
+  std::string s = util::trim(uri);
+  if (s.rfind("http://", 0) != 0) {
+    error = "Redirect URI must start with http://127.0.0.1 or http://localhost";
+    return false;
+  }
+  s = s.substr(7);
+  size_t slash = s.find('/');
+  std::string hostport = s.substr(0, slash == std::string::npos ? s.size() : slash);
+  size_t colon = hostport.rfind(':');
+  std::string host = colon == std::string::npos ? hostport : hostport.substr(0, colon);
+  std::string portText = colon == std::string::npos ? "80" : hostport.substr(colon + 1);
+  if (host != "127.0.0.1" && host != "localhost") {
+    error = "Redirect URI host must be 127.0.0.1 or localhost";
+    return false;
+  }
+  if (portText.empty()) {
+    error = "Redirect URI has an empty port";
+    return false;
+  }
+  int p = std::atoi(portText.c_str());
+  if (p < 1 || p > 65535) {
+    error = "Redirect URI port is invalid";
+    return false;
+  }
+  port = static_cast<uint16_t>(p);
+  return true;
+}
+
+std::map<std::string, std::string> parseQuery(std::string_view query) {
+  std::map<std::string, std::string> out;
+  size_t start = 0;
+  while (start <= query.size()) {
+    size_t amp = query.find('&', start);
+    std::string_view pair = query.substr(start, amp == std::string_view::npos
+                                                    ? std::string_view::npos
+                                                    : amp - start);
+    size_t eq = pair.find('=');
+    std::string key = util::decodeFormComponent(
+        eq == std::string_view::npos ? pair : pair.substr(0, eq));
+    std::string val = util::decodeFormComponent(
+        eq == std::string_view::npos ? std::string_view{} : pair.substr(eq + 1));
+    if (!key.empty()) out[key] = val;
+    if (amp == std::string_view::npos) break;
+    start = amp + 1;
+  }
+  return out;
+}
+
+void sendAll(Socket s, std::string_view data) {
+  size_t off = 0;
+  while (off < data.size()) {
+#ifdef _WIN32
+    int n = ::send(s, data.data() + off, static_cast<int>(data.size() - off), 0);
+#else
+    ssize_t n = ::send(s, data.data() + off, data.size() - off, 0);
+#endif
+    if (n <= 0) return;
+    off += static_cast<size_t>(n);
+  }
+}
+
+std::string base64Encode(const unsigned char *data, size_t size) {
+  static const char kTable[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve(((size + 2) / 3) * 4);
+  for (size_t i = 0; i < size; i += 3) {
+    const size_t rem = size - i;
+    uint32_t v = static_cast<uint32_t>(data[i]) << 16;
+    if (rem > 1) v |= static_cast<uint32_t>(data[i + 1]) << 8;
+    if (rem > 2) v |= data[i + 2];
+    out += kTable[(v >> 18) & 63];
+    out += kTable[(v >> 12) & 63];
+    out += rem > 1 ? kTable[(v >> 6) & 63] : '=';
+    out += rem > 2 ? kTable[v & 63] : '=';
+  }
+  return out;
+}
+
+void httpReply(Socket s, const std::string &title, const std::string &message) {
+  // Show the app icon (embedded logo.png) in the browser tab.
+  std::string iconLink;
+  if (kLogoPngSize > 0) {
+    const char *mime = "image/png";
+    if (kLogoPngSize < 4 || kLogoPng[0] != 0x89 ||
+        std::memcmp(kLogoPng + 1, "PNG", 3) != 0)
+      mime = "image/x-icon";
+    iconLink = std::string("<link rel=\"icon\" type=\"") + mime +
+               "\" href=\"data:" + mime + ";base64," +
+               base64Encode(kLogoPng, kLogoPngSize) + "\">";
+  }
+  std::string body =
+      "<!doctype html><meta charset=\"utf-8\">" + iconLink + "<title>" + title +
+      "</title><body style=\"font:16px system-ui;background:#15171c;color:#e6e8ee;"
+      "display:grid;place-items:center;height:100vh;margin:0\"><main style=\"max-width:32rem;"
+      "padding:2rem;border:1px solid #343946;border-radius:10px;background:#1c2029\">"
+      "<h2 style=\"margin-top:0\">" + title + "</h2><p>" + message +
+      "</p><p style=\"color:#8b93a7\">You can close this tab and return to crumbtroller.</p>"
+      "</main></body>";
+  std::string head =
+      "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+      "Content-Length: " + std::to_string(body.size()) +
+      "\r\nConnection: close\r\n\r\n";
+  sendAll(s, head);
+  sendAll(s, body);
+}
+
+class LoopbackServer {
+ public:
+  ~LoopbackServer() { close(); }
+
+  bool start(uint16_t port, std::string &error) {
+    ensureSocketRuntime();
+    fd_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd_ == kInvalidSocket) {
+      error = "socket() failed";
+      return false;
+    }
+    int yes = 1;
+    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes),
+                 sizeof(yes));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+    if (::bind(fd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+      error = "Cannot listen on 127.0.0.1:" + std::to_string(port);
+      close();
+      return false;
+    }
+    if (::listen(fd_, 4) != 0) {
+      error = "listen() failed";
+      close();
+      return false;
+    }
+#ifdef _WIN32
+    u_long nonblocking = 1;
+    ioctlsocket(fd_, FIONBIO, &nonblocking);
+#else
+    int flags = fcntl(fd_, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd_, F_SETFL, flags | O_NONBLOCK);
+#endif
+    return true;
+  }
+
+  void close() {
+    if (fd_ != kInvalidSocket) {
+      closeSocket(fd_);
+      fd_ = kInvalidSocket;
+    }
+  }
+
+  bool waitForCode(const std::atomic<bool> &stop, const std::string &state,
+                   std::string &code, std::string &error, int timeoutMs) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (!stop.load()) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        error = "Timed out waiting for the browser redirect";
+        close();
+        return false;
+      }
+      if (!waitReadable(fd_, 150)) continue;
+      sockaddr_in peer{};
+#ifdef _WIN32
+      int peerLen = sizeof(peer);
+#else
+      socklen_t peerLen = sizeof(peer);
+#endif
+      Socket conn = ::accept(fd_, reinterpret_cast<sockaddr *>(&peer), &peerLen);
+      if (conn == kInvalidSocket) continue;
+
+      std::string request;
+      char buf[2048];
+      auto readDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (request.find("\r\n\r\n") == std::string::npos &&
+             std::chrono::steady_clock::now() < readDeadline) {
+        if (!waitReadable(conn, 200)) continue;
+#ifdef _WIN32
+        int n = ::recv(conn, buf, sizeof(buf), 0);
+#else
+        ssize_t n = ::recv(conn, buf, sizeof(buf), 0);
+#endif
+        if (n <= 0) break;
+        request.append(buf, static_cast<size_t>(n));
+        if (request.size() > 16384) break;
+      }
+
+      size_t lineEnd = request.find("\r\n");
+      std::string firstLine = request.substr(0, lineEnd);
+      size_t sp1 = firstLine.find(' ');
+      size_t sp2 = sp1 == std::string::npos ? std::string::npos : firstLine.find(' ', sp1 + 1);
+      std::string target = (sp1 != std::string::npos && sp2 != std::string::npos)
+                               ? firstLine.substr(sp1 + 1, sp2 - sp1 - 1)
+                               : std::string();
+      size_t q = target.find('?');
+
+      if (q == std::string::npos) {
+        httpReply(conn, "crumbtroller", "Waiting for the OAuth redirect...");
+        closeSocket(conn);
+        continue;
+      }
+
+      auto params = parseQuery(std::string_view(target).substr(q + 1));
+      if (params.count("error")) {
+        error = "Authorization denied: " + params["error"];
+        httpReply(conn, "Authorization failed", error);
+        closeSocket(conn);
+        close();
+        return false;
+      }
+      auto stateIt = params.find("state");
+      if (stateIt == params.end() || stateIt->second != state) {
+        error = "OAuth state mismatch; authorization rejected";
+        httpReply(conn, "Authorization failed", error);
+        closeSocket(conn);
+        close();
+        return false;
+      }
+      auto codeIt = params.find("code");
+      if (codeIt == params.end() || codeIt->second.empty()) {
+        httpReply(conn, "crumbtroller", "No authorization code in this request.");
+        closeSocket(conn);
+        continue;
+      }
+      code = codeIt->second;
+      httpReply(conn, "Authorized", "Google returned an authorization code.");
+      closeSocket(conn);
+      close();
+      return true;
+    }
+    error = "Authorization cancelled";
+    close();
+    return false;
+  }
+
+ private:
+  static bool waitReadable(Socket s, int ms) {
+    if (s == kInvalidSocket) return false;
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    timeval tv{};
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+#ifdef _WIN32
+    int rc = ::select(0, &set, nullptr, nullptr, &tv);
+#else
+    int rc = ::select(s + 1, &set, nullptr, nullptr, &tv);
+#endif
+    return rc > 0;
+  }
+
+  Socket fd_ = kInvalidSocket;
+};
+
+std::string tokenError(const http::Response &res) {
+  if (!res.error.empty()) return res.error;
+  auto root = json::Value::parse(res.body);
+  if (root) {
+    const json::Value *err = root->find("error");
+    const json::Value *desc = root->find("error_description");
+    if (err && err->isString()) {
+      std::string out = err->string;
+      if (desc && desc->isString()) out += ": " + desc->string;
+      return out;
+    }
+    if (err && err->isObject()) {
+      const json::Value *msg = err->find("message");
+      if (msg && msg->isString()) return msg->string;
+    }
+  }
+  return "HTTP " + std::to_string(res.status);
+}
+
+std::string apiReason(const json::Value *root) {
+  const json::Value *err = root ? root->find("error") : nullptr;
+  if (!err) return {};
+  const json::Value *errors = err->find("errors");
+  if (errors && errors->isArray() && !errors->array.empty()) {
+    const json::Value *reason = errors->array[0].find("reason");
+    if (reason && reason->isString()) return reason->string;
+  }
+  return {};
+}
+
+void sleepInterruptible(std::atomic<bool> &stop, std::condition_variable &cv,
+                        std::mutex &mu, int ms) {
+  std::unique_lock<std::mutex> lock(mu);
+  cv.wait_for(lock, std::chrono::milliseconds(std::max(0, ms)),
+              [&] { return stop.load(); });
+}
+
+}  // namespace
+
+Client::Client() = default;
+
+Client::~Client() {
+  authStop_ = true;
+  chatStop_ = true;
+  chatWake_.notify_all();
+  if (authThread_.joinable()) authThread_.join();
+  if (chatThread_.joinable()) chatThread_.join();
+}
+
+void Client::setToken(const Token &token) {
+  std::lock_guard<std::mutex> lock(mu_);
+  token_ = token;
+}
+
+Token Client::token() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return token_;
+}
+
+void Client::clearToken() {
+  std::lock_guard<std::mutex> lock(mu_);
+  token_ = Token{};
+  authStatus_ = "Signed out.";
+}
+
+void Client::saveToken(const Token &token) {
+  std::lock_guard<std::mutex> lock(mu_);
+  Token merged = token;
+  if (merged.refreshToken.empty()) merged.refreshToken = token_.refreshToken;
+  token_ = std::move(merged);
+}
+
+void Client::setAuthStatus(const std::string &status) {
+  std::lock_guard<std::mutex> lock(mu_);
+  authStatus_ = status;
+}
+
+void Client::setChatStatus(const std::string &status) {
+  std::lock_guard<std::mutex> lock(mu_);
+  chatStatus_ = status;
+}
+
+std::string Client::authStatus() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return authStatus_;
+}
+
+std::string Client::authUrl() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return authUrl_;
+}
+
+std::string Client::chatStatus() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return chatStatus_;
+}
+
+bool Client::beginAuth(const Credentials &creds, std::string &url, std::string &error) {
+  cancelAuth();
+  error.clear();
+  url.clear();
+  if (creds.clientId.empty()) {
+    error = "OAuth Client ID is required";
+    setAuthStatus(error);
+    return false;
+  }
+  std::string redirect = creds.redirectUri.empty()
+                             ? std::string("http://127.0.0.1:8765")
+                             : creds.redirectUri;
+  std::string state = randomState();
+  url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=" +
+        util::percentEncode(creds.clientId) +
+        "&redirect_uri=" + util::percentEncode(redirect) +
+        "&response_type=code&scope=" +
+        util::percentEncode("https://www.googleapis.com/auth/youtube.force-ssl") +
+        "&access_type=offline&prompt=consent&include_granted_scopes=true&state=" + state;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    authUrl_ = url;
+  }
+
+  uint16_t port = 0;
+  std::string parseError;
+  if (!parseLoopbackRedirect(redirect, port, parseError)) {
+    setAuthStatus("Open the URL, then paste the authorization code below.");
+    return true;
+  }
+
+  auto server = std::make_shared<LoopbackServer>();
+  std::string listenError;
+  if (!server->start(port, listenError)) {
+    setAuthStatus(listenError + ". Open the URL, then paste the code below.");
+    return true;
+  }
+
+  authStop_ = false;
+  authBusy_ = true;
+  setAuthStatus("Waiting for browser authorization on 127.0.0.1:" + std::to_string(port) + "...");
+  authThread_ = std::thread([this, creds, redirect, state, server] {
+    std::string code;
+    std::string err;
+    if (server->waitForCode(authStop_, state, code, err, 300000)) {
+      std::string exchangeError;
+      if (exchangeCodeBlocking(creds, code, redirect, exchangeError, &authStop_)) {
+        setAuthStatus("Authorized. OAuth token saved.");
+      } else {
+        setAuthStatus("OAuth exchange failed: " + exchangeError);
+      }
+    } else if (!authStop_.load()) {
+      setAuthStatus(err);
+    }
+    authBusy_ = false;
+  });
+  return true;
+}
+
+void Client::exchangeCode(const Credentials &creds, const std::string &code) {
+  cancelAuth();
+  if (util::trim(code).empty()) {
+    setAuthStatus("Paste the authorization code first.");
+    return;
+  }
+  authStop_ = false;
+  authBusy_ = true;
+  setAuthStatus("Exchanging authorization code...");
+  authThread_ = std::thread([this, creds, c = util::trim(code)] {
+    std::string err;
+    std::string redirect = creds.redirectUri.empty()
+                               ? std::string("http://127.0.0.1:8765")
+                               : creds.redirectUri;
+    if (exchangeCodeBlocking(creds, c, redirect, err, &authStop_)) {
+      setAuthStatus("Authorized. OAuth token saved.");
+    } else {
+      setAuthStatus("OAuth exchange failed: " + err);
+    }
+    authBusy_ = false;
+  });
+}
+
+void Client::cancelAuth() {
+  bool wasBusy = authBusy_.exchange(false);
+  authStop_ = true;
+  if (authThread_.joinable()) authThread_.join();
+  authStop_ = false;
+  if (wasBusy) setAuthStatus("Authorization cancelled.");
+}
+
+bool Client::exchangeCodeBlocking(const Credentials &creds, const std::string &code,
+                                  const std::string &redirectUri, std::string &error,
+                                  const std::atomic<bool> *cancel) {
+  std::string body = "code=" + util::percentEncode(code) +
+                     "&client_id=" + util::percentEncode(creds.clientId) +
+                     "&redirect_uri=" + util::percentEncode(redirectUri) +
+                     "&grant_type=authorization_code";
+  if (!creds.clientSecret.empty()) {
+    body += "&client_secret=" + util::percentEncode(creds.clientSecret);
+  }
+  auto res = http::request("https://oauth2.googleapis.com/token",
+                           {"Content-Type: application/x-www-form-urlencoded",
+                            "Accept: application/json"},
+                           body, cancel);
+  if (!res.error.empty() || (res.status < 200 || res.status >= 300)) {
+    error = tokenError(res);
+    return false;
+  }
+  auto root = json::Value::parse(res.body);
+  if (!root) {
+    error = "Could not parse token response";
+    return false;
+  }
+  const json::Value *access = root->find("access_token");
+  if (!access || !access->isString() || access->string.empty()) {
+    error = "Token response did not contain an access token";
+    return false;
+  }
+  Token token;
+  token.accessToken = access->string;
+  const json::Value *refresh = root->find("refresh_token");
+  if (refresh && refresh->isString()) token.refreshToken = refresh->string;
+  const json::Value *expires = root->find("expires_in");
+  token.expiresAt = static_cast<int64_t>(std::time(nullptr)) +
+                    (expires ? expires->integer(3600) : 3600);
+  saveToken(token);
+  return true;
+}
+
+bool Client::refreshTokenBlocking(const Credentials &creds, Token &token,
+                                  std::string &error,
+                                  const std::atomic<bool> *cancel) const {
+  if (token.refreshToken.empty()) {
+    error = "No refresh token saved; authorize again.";
+    return false;
+  }
+  std::string body = "client_id=" + util::percentEncode(creds.clientId) +
+                     "&refresh_token=" + util::percentEncode(token.refreshToken) +
+                     "&grant_type=refresh_token";
+  if (!creds.clientSecret.empty()) {
+    body += "&client_secret=" + util::percentEncode(creds.clientSecret);
+  }
+  auto res = http::request("https://oauth2.googleapis.com/token",
+                           {"Content-Type: application/x-www-form-urlencoded",
+                            "Accept: application/json"},
+                           body, cancel);
+  if (!res.error.empty() || (res.status < 200 || res.status >= 300)) {
+    error = tokenError(res);
+    return false;
+  }
+  auto root = json::Value::parse(res.body);
+  if (!root) {
+    error = "Could not parse refresh response";
+    return false;
+  }
+  const json::Value *access = root->find("access_token");
+  if (!access || !access->isString() || access->string.empty()) {
+    error = "Refresh response did not contain an access token";
+    return false;
+  }
+  token.accessToken = access->string;
+  const json::Value *refresh = root->find("refresh_token");
+  if (refresh && refresh->isString() && !refresh->string.empty()) {
+    token.refreshToken = refresh->string;
+  }
+  const json::Value *expires = root->find("expires_in");
+  token.expiresAt = static_cast<int64_t>(std::time(nullptr)) +
+                    (expires ? expires->integer(3600) : 3600);
+  return true;
+}
+
+void Client::connect(const std::string &videoId, const Credentials &creds) {
+  disconnect();
+  std::string id = util::normalizeVideoId(videoId);
+  if (id.empty()) {
+    setChatStatus("Enter a YouTube video ID or URL");
+    return;
+  }
+  Token current = this->token();
+  if (current.accessToken.empty() && current.refreshToken.empty()) {
+    setChatStatus("Authorize YouTube first (OAuth setup below)");
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    inbox_.clear();
+    chatStatus_ = "Connecting to YouTube...";
+  }
+  chatStop_ = false;
+  chatRunning_ = true;
+  chatThread_ = std::thread(&Client::chatWorker, this, id, creds, current);
+}
+
+void Client::disconnect() {
+  chatStop_ = true;
+  chatWake_.notify_all();
+  if (chatThread_.joinable()) chatThread_.join();
+  chatRunning_ = false;
+  setChatStatus("Disconnected");
+}
+
+void Client::pushMessage(Message msg) {
+  std::lock_guard<std::mutex> lock(mu_);
+  inbox_.push_back(std::move(msg));
+  if (inbox_.size() > 1000) inbox_.erase(inbox_.begin(), inbox_.begin() + 500);
+}
+
+std::vector<Message> Client::drainMessages() {
+  std::lock_guard<std::mutex> lock(mu_);
+  std::vector<Message> out = std::move(inbox_);
+  inbox_.clear();
+  return out;
+}
+
+void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
+  struct Finish {
+    std::atomic<bool> &flag;
+    ~Finish() { flag = false; }
+  } finish{chatRunning_};
+
+  auto refresh = [&]() -> bool {
+    std::string err;
+    if (!refreshTokenBlocking(creds, token, err, &chatStop_)) {
+      if (!chatStop_.load()) setChatStatus("OAuth refresh failed: " + err);
+      return false;
+    }
+    saveToken(token);
+    return true;
+  };
+
+  if (token.accessToken.empty() ||
+      (token.expiresAt > 0 && std::time(nullptr) >= token.expiresAt - 120)) {
+    if (!refresh()) return;
+  }
+
+  setChatStatus("Resolving live chat for " + videoId + "...");
+  auto videos = http::request(
+      "https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" +
+          util::percentEncode(videoId),
+      {"Authorization: Bearer " + token.accessToken, "Accept: application/json"},
+      {}, &chatStop_);
+  if (chatStop_.load()) return;
+  if (!videos.ok()) {
+    setChatStatus("YouTube: " + videos.errorText());
+    return;
+  }
+  auto videosJson = json::Value::parse(videos.body);
+  const json::Value *videoItem = videosJson ? videosJson->find("items") : nullptr;
+  if (!videoItem || !videoItem->isArray() || videoItem->array.empty()) {
+    setChatStatus("Video not found or not live: " + videoId);
+    return;
+  }
+  const json::Value *chatId =
+      json::path(&videoItem->array[0], {"liveStreamingDetails", "activeLiveChatId"});
+  if (!chatId || !chatId->isString() || chatId->string.empty()) {
+    setChatStatus("No active live chat. Is the stream live and chat enabled?");
+    return;
+  }
+
+  const std::string liveChatId = chatId->string;
+  std::string pageToken;
+  bool firstPage = true;
+  bool forceRefresh = false;
+  int pollMs = 3000;
+
+  while (!chatStop_.load()) {
+    if (forceRefresh ||
+        (token.expiresAt > 0 && std::time(nullptr) >= token.expiresAt - 120)) {
+      forceRefresh = false;
+      if (!refresh()) return;
+    }
+
+    std::string url =
+        "https://www.googleapis.com/youtube/v3/liveChat/messages"
+        "?part=snippet,authorDetails&maxResults=200&liveChatId=" +
+        util::percentEncode(liveChatId);
+    if (!pageToken.empty()) url += "&pageToken=" + util::percentEncode(pageToken);
+
+    auto res = http::request(url, {"Authorization: Bearer " + token.accessToken,
+                                   "Accept: application/json"}, {}, &chatStop_);
+    if (chatStop_.load()) return;
+
+    if (res.status == 401) {
+      forceRefresh = true;
+      setChatStatus("Access token expired; refreshing...");
+      sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 250);
+      continue;
+    }
+    if (!res.ok()) {
+      auto root = json::Value::parse(res.body);
+      std::string reason = apiReason(root ? &*root : nullptr);
+      std::string message = res.errorText();
+      if (reason == "rateLimitExceeded") {
+        setChatStatus("YouTube rate limit; waiting...");
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 10000);
+        continue;
+      }
+      if (res.status >= 500) {
+        setChatStatus("YouTube temporarily unavailable; retrying...");
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 5000);
+        continue;
+      }
+      setChatStatus("Live chat error: " + message);
+      return;
+    }
+
+    auto root = json::Value::parse(res.body);
+    if (!root) {
+      setChatStatus("Could not parse live chat response");
+      return;
+    }
+    const json::Value *offline = root->find("offlineAt");
+    if (offline && offline->isString() && !offline->string.empty()) {
+      setChatStatus("Live chat ended.");
+      return;
+    }
+
+    const json::Value *items = root->find("items");
+    const bool wasFirstPage = firstPage;
+    if (items && items->isArray()) {
+      if (!firstPage) {
+        for (const auto &item : items->array) {
+          const json::Value *snippet = item.find("snippet");
+          if (!snippet) continue;
+          const json::Value *text = snippet->find("displayMessage");
+          if (!text || !text->isString() || text->string.empty()) continue;
+          Message msg;
+          const json::Value *id = item.find("id");
+          if (id && id->isString()) msg.id = id->string;
+          const json::Value *author = json::path(&item, {"authorDetails", "displayName"});
+          if (author && author->isString()) msg.author = author->string;
+          msg.text = text->string;
+          pushMessage(std::move(msg));
+        }
+      }
+      firstPage = false;
+    }
+
+    const json::Value *next = root->find("nextPageToken");
+    if (next && next->isString()) pageToken = next->string;
+    const json::Value *interval = root->find("pollingIntervalMillis");
+    if (interval && interval->isNumber()) {
+      pollMs = util::clampInt(static_cast<int>(interval->integer(3000)), 1000, 15000);
+    }
+    int count = (!wasFirstPage && items && items->isArray())
+                    ? static_cast<int>(items->array.size())
+                    : 0;
+    setChatStatus("Live chat connected" +
+                  (count > 0 ? " · " + std::to_string(count) + " new" : " · waiting"));
+    sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, pollMs);
+  }
+}
+
+void Client::poll() {
+  if (authThread_.joinable() && !authBusy_.load()) authThread_.join();
+  if (chatThread_.joinable() && !chatRunning_.load()) chatThread_.join();
+}
+
+}  // namespace yt

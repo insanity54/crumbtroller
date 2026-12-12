@@ -1,0 +1,93 @@
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace yt {
+
+struct Credentials {
+  std::string clientId;
+  std::string clientSecret;
+  std::string redirectUri = "http://127.0.0.1:8765";
+};
+
+struct Token {
+  std::string accessToken;
+  std::string refreshToken;
+  int64_t expiresAt = 0;  // Unix epoch seconds
+
+  bool empty() const { return accessToken.empty(); }
+};
+
+struct Message {
+  std::string id;
+  std::string author;
+  std::string text;
+};
+
+class Client {
+ public:
+  Client();
+  ~Client();
+
+  Client(const Client &) = delete;
+  Client &operator=(const Client &) = delete;
+
+  void setToken(const Token &token);
+  Token token() const;
+  void clearToken();
+
+  // Starts the OAuth loopback flow. The returned URL must be opened by the UI.
+  // If the redirect URI is not loopback, the caller can use exchangeCode().
+  bool beginAuth(const Credentials &creds, std::string &url, std::string &error);
+  void exchangeCode(const Credentials &creds, const std::string &code);
+  void cancelAuth();
+  bool authBusy() const { return authBusy_.load(); }
+  std::string authStatus() const;
+  std::string authUrl() const;
+
+  void connect(const std::string &videoId, const Credentials &creds);
+  void disconnect();
+  bool chatRunning() const { return chatRunning_.load(); }
+  std::string chatStatus() const;
+  std::vector<Message> drainMessages();
+
+  // Joins finished worker threads. Call once per UI frame.
+  void poll();
+
+ private:
+  bool exchangeCodeBlocking(const Credentials &creds, const std::string &code,
+                            const std::string &redirectUri, std::string &error,
+                            const std::atomic<bool> *cancel = nullptr);
+  bool refreshTokenBlocking(const Credentials &creds, Token &token, std::string &error,
+                            const std::atomic<bool> *cancel = nullptr) const;
+  void saveToken(const Token &token);
+  void setAuthStatus(const std::string &status);
+  void setChatStatus(const std::string &status);
+  void chatWorker(std::string videoId, Credentials creds, Token token);
+  void pushMessage(Message msg);
+
+  mutable std::mutex mu_;
+  Token token_;
+  std::string authStatus_;
+  std::string authUrl_;
+  std::string chatStatus_;
+  std::vector<Message> inbox_;
+
+  std::atomic<bool> authBusy_{false};
+  std::atomic<bool> chatRunning_{false};
+  std::atomic<bool> authStop_{false};
+  std::atomic<bool> chatStop_{false};
+  std::condition_variable chatWake_;
+  std::mutex chatWakeMu_;
+
+  std::thread authThread_;
+  std::thread chatThread_;
+};
+
+}  // namespace yt

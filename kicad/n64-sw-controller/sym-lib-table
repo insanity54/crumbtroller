@@ -1,0 +1,5 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "RP2040-Zero")(type "KiCad")(uri "${KIPRJMOD}/lib/symbols/rp2040-zero.kicad_sym")(options "")(descr "Waveshare RP2040-Zero symbol (CountParadox/RP2040-Zero-Kicad)"))
+  (lib (name "n64_controller_port")(type "KiCad")(uri "${KIPRJMOD}/lib/symbols/n64_controller_port.kicad_sym")(options "")(descr "N64 controller port symbol"))
+)

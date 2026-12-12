@@ -1,0 +1,7 @@
+{
+  "name": "joybus_n64",
+  "version": "0.1.0",
+  "description": "Minimal N64 Joybus controller emulator for RP2040 PIO",
+  "frameworks": "arduino",
+  "platforms": "raspberrypi"
+}

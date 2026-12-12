@@ -1,0 +1,97 @@
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <vector>
+
+#include "config.h"
+#include "controller.h"
+#include "controller_ui.h"
+#include "gamepad.h"
+#include "serial.h"
+#include "youtube.h"
+
+class App {
+ public:
+  App() = default;
+  ~App();
+
+  App(const App &) = delete;
+  App &operator=(const App &) = delete;
+
+  bool init(std::string configPath, cfg::AppConfig config, std::string &error);
+  void frame();
+  void shutdown();
+
+  void setWindowSize(int w, int h);
+  void onFocusLost();
+  void onFocusGained();
+
+ private:
+  struct ActiveAction {
+    uint16_t buttons = 0;
+    int x = 0;
+    int y = 0;
+    double expiresAt = 0.0;
+  };
+
+  struct ChatEntry {
+    std::string author;
+    std::string text;
+    std::string match;
+  };
+
+  void drawNav();
+  void drawSerialBar();
+  void drawDashboard(ctrl::State effective);
+  void drawChat(ctrl::State effective);
+  void drawYoutubePanel();
+  void drawMappings(double now);
+  bool startAuth();
+
+  void refreshPorts();
+  void connectSerial();
+  void disconnectSerial();
+  void pumpSerial();
+  void sendState(const ctrl::State &state, bool force);
+  ctrl::State effectiveState(double now);
+  void triggerMapping(const cfg::Mapping &m, double now);
+  void processChat(double now);
+  void syncYoutubeToken();
+  void markDirty(double now);
+  void saveConfig();
+
+  yt::Credentials credentials() const;
+  bool hasYoutubeToken() const;
+
+  cfg::AppConfig cfg_;
+  std::string configPath_;
+  std::string configError_;
+  bool dirty_ = false;
+  double lastEdit_ = 0.0;
+
+  SerialPort serial_;
+  std::string serialError_;
+  std::string lastSerialLine_;
+  double lastSend_ = 0.0;
+  ctrl::State lastSent_;
+  bool forceSend_ = false;
+  std::vector<std::string> ports_;
+
+  ControllerView controller_;
+  ctrl::State manual_;
+  pad::Gamepad gamepad_;
+  std::vector<ActiveAction> actions_;
+  std::deque<ChatEntry> chatLog_;
+  bool scrollChat_ = false;
+
+  yt::Client youtube_;
+  std::string authUrl_;
+  std::string authCode_;
+  std::string uiError_;
+  bool pendingChatConnect_ = false;
+
+  int page_ = 0;
+  bool focused_ = true;
+};
