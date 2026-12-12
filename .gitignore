@@ -3,3 +3,8 @@
 __pycache__/
 **/.history/
 .DS_Store
+
+# Hugo build output
+/docs/public/
+/docs/resources/_gen/
+/docs/.hugo_build.lock

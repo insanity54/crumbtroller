@@ -33,6 +33,11 @@ struct AppConfig {
   std::string accessToken;
   std::string refreshToken;
   int64_t tokenExpiry = 0;
+  // YouTube Data API quota budget (rolling 24h window, persisted).
+  // Default project quota is 10,000 units/day; we budget 9,500 to leave
+  // headroom for other tools sharing the same GCP project.
+  int64_t quotaWindowStart = 0;  // Unix epoch seconds
+  int quotaUsed = 0;             // units consumed in current window
   std::vector<Mapping> mappings = defaultMappings();
   int windowW = 560;
   int windowH = 720;

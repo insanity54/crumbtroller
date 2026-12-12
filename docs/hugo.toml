@@ -1,0 +1,16 @@
+baseURL = "https://crumbtroller.grimtech.net/"
+languageCode = "en-us"
+title = "crumbtroller"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
+
+[markup]
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = true
+  [markup.highlight]
+    noClasses = false
+
+[params]
+  description = "Software-controlled N64 controller emulator for the RP2040. Drive an N64 over Joybus from USB, a desktop app, or YouTube live chat."
+  github = "https://github.com/insanity54/crumbtroller"
+  repo = "insanity54/crumbtroller"

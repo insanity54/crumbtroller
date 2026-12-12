@@ -1,0 +1,102 @@
+{{ define "main" }}
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">open-source · RP2040 · N64</p>
+        <h1 class="hero-title">Your N64,<br><span class="hero-accent">freshly baked.</span></h1>
+        <p class="hero-lead">{{ site.Params.description }}</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/download/">
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M2.75 14A1.75 1.75 0 011 12.25v-2.5a.75.75 0 011.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 00.25-.25v-2.5a.75.75 0 011.5 0v2.5A1.75 1.75 0 0113.25 14z"/><path d="M7.25 7.689V2a.75.75 0 011.5 0v5.689l1.97-1.969a.749.749 0 111.06 1.06l-3.25 3.25a.749.749 0 01-1.06 0L4.22 6.78a.749.749 0 111.06-1.06l1.97 1.969z"/></svg>
+            <span>Download the app</span>
+          </a>
+          <a class="btn btn-ghost" href="{{ site.Params.github }}" target="_blank" rel="noopener">
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+        <p class="hero-note">Mac · Windows · Linux &nbsp;·&nbsp; built on a $5 RP2040</p>
+      </div>
+      <div class="hero-art">
+        <div class="hero-art-card">
+          <img src="/n64-controller.svg" alt="N64 controller illustration" class="hero-svg">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <div class="wrap">
+      <p class="eyebrow">what's in the box</p>
+      <h2 class="section-title">A whole controller, <span class="hero-accent">no fingers required.</span></h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="feature-icon">🕹️</div>
+          <h3>Real Joybus emulation</h3>
+          <p>PIO-powered N64 controller emulation on the RP2040. Talks to a real console over the controller port's 3.3V data line.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🖥️</div>
+          <h3>Desktop app</h3>
+          <p>A compact Dear ImGui dashboard with momentary buttons, a draggable stick, and live controller state. Cross-platform.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🎮</div>
+          <h3>Gamepad passthrough</h3>
+          <p>Plug in a modern controller via SDL2 and drive the N64 — sticks, triggers, C-buttons, the works.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📺</div>
+          <h3>YouTube chat control</h3>
+          <p>Map live chat messages to button presses. Let the chat play, with real-time streamList delivery and built-in quota safety.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔌</div>
+          <h3>Simple serial API</h3>
+          <p>A human-readable USB CDC line protocol (<code>SET</code>, <code>PRESS</code>, <code>NEUTRAL</code>…). Script it from anything.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🍪</div>
+          <h3>Open source</h3>
+          <p>Firmware, desktop client, hardware notes, and KiCad files. Bake your own.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="doc" id="docs">
+    <div class="wrap doc-layout">
+      <aside class="doc-aside">
+        <div class="doc-aside-inner">
+          <p class="doc-aside-title">On this page</p>
+          <nav class="toc">
+            <a href="#scope">Scope</a>
+            <a href="#hardware">Hardware</a>
+            <a href="#safety--isolation-read-before-wiring">Safety / isolation</a>
+            <a href="#firmware-layout">Firmware layout</a>
+            <a href="#build">Build firmware</a>
+            <a href="#usb-cdc-api-v0-line-protocol">USB CDC API</a>
+            <a href="#desktop-client">Desktop client</a>
+          </nav>
+          <div class="aside-card">
+            <p class="aside-card-title">Get the app</p>
+            <p class="aside-card-text">Prebuilt desktop builds for Mac, Windows &amp; Linux.</p>
+            <a class="btn btn-primary btn-small btn-block" href="/download/">Download</a>
+          </div>
+        </div>
+      </aside>
+      <article class="prose">
+        <div class="prose-header">
+          <p class="eyebrow">the manual</p>
+          <h2 class="section-title">Everything you need to know.</h2>
+          <p class="prose-lead">The README, rendered right here. For the source and latest, see <a href="{{ site.Params.github }}" target="_blank" rel="noopener">GitHub</a>.</p>
+        </div>
+        <div class="prose-body">
+          {{ .Content | replaceRE "(?s)^<h1[^>]*>.*?</h1>" "" | safeHTML }}
+        </div>
+      </article>
+    </div>
+  </section>
+</main>
+{{ end }}

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <iomanip>
 #include <map>
 #include <memory>
 #include <random>
@@ -30,6 +31,29 @@
 #endif
 
 namespace yt {
+
+void Quota::resetIfExpired(int64_t nowSec) {
+  if (windowStart <= 0 || nowSec - windowStart >= 24 * 60 * 60) {
+    windowStart = nowSec;
+    used = 0;
+  }
+}
+
+int Quota::remaining() const {
+  return std::max(0, kBudget - used);
+}
+
+bool Quota::canSpend(int cost, int64_t nowSec) {
+  Quota q = *this;
+  q.resetIfExpired(nowSec);
+  return q.used + cost <= kBudget;
+}
+
+void Quota::spend(int cost) {
+  resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
+  used += cost;
+}
+
 namespace {
 
 #ifdef _WIN32
@@ -89,6 +113,48 @@ bool parseLoopbackRedirect(const std::string &uri, uint16_t &port, std::string &
   }
   port = static_cast<uint16_t>(p);
   return true;
+}
+
+std::string formatLocalTime(int64_t epoch) {
+  if (epoch <= 0) return "?";
+  std::time_t t = static_cast<std::time_t>(epoch);
+  std::tm tm{};
+#ifdef _WIN32
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  char buf[32];
+  if (std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M %Z", &tm) == 0) return "?";
+  return buf;
+}
+
+std::string quotaBlockedMessage(const Quota &q) {
+  const int64_t now = static_cast<int64_t>(std::time(nullptr));
+  int64_t resetAt = q.windowStart + 24 * 60 * 60;
+  if (q.windowStart <= 0 || resetAt <= now) resetAt = now + 24 * 60 * 60;
+  return "YouTube quota budget reached (" + std::to_string(q.used) + "/" +
+         std::to_string(Quota::kBudget) + " units used). " +
+         "Connect disabled until " + formatLocalTime(resetAt) +
+         " to avoid exceeding the 10,000/day project limit.";
+}
+
+int computeSafePollMs(const Quota &q, int serverMs, int64_t nowSec) {
+  // Never poll faster than the server asks. Also enforce a minimum interval
+  // derived from remaining quota over the REMAINING window time so a
+  // long-running chat cannot exhaust the daily budget.
+  const int64_t resetAt = q.windowStart > 0 ? (q.windowStart + 24 * 60 * 60)
+                                            : (nowSec + 24 * 60 * 60);
+  const int64_t remainingMs = std::max<int64_t>(60 * 1000, (resetAt - nowSec) * 1000);
+  const int64_t maxReq = std::max<int64_t>(1, q.remaining() / Quota::kCostLiveChatList);
+  const int64_t budgetMinMs = (remainingMs + maxReq - 1) / maxReq;  // ceil
+  int64_t ms = std::max<int64_t>(serverMs, budgetMinMs);
+  // Hard floor: never poll more than once per 5 seconds, even if quota looks
+  // plentiful. This caps worst-case request rate to 720 calls/hr (3600 units/hr).
+  ms = std::max<int64_t>(ms, 5000);
+  // Hard ceiling: no point waiting more than 15 minutes between polls.
+  ms = std::min<int64_t>(ms, 15 * 60 * 1000);
+  return static_cast<int>(ms);
 }
 
 std::map<std::string, std::string> parseQuery(std::string_view query) {
@@ -405,6 +471,16 @@ std::string Client::authStatus() const {
   return authStatus_;
 }
 
+void Client::setQuota(const Quota &q) {
+  std::lock_guard<std::mutex> lock(mu_);
+  quota_ = q;
+}
+
+Quota Client::quota() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return quota_;
+}
+
 std::string Client::authUrl() const {
   std::lock_guard<std::mutex> lock(mu_);
   return authUrl_;
@@ -599,6 +675,15 @@ void Client::connect(const std::string &videoId, const Credentials &creds) {
     return;
   }
   {
+    Quota q = this->quota();
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    q.resetIfExpired(now);
+    if (q.remaining() < Quota::kCostVideosList + Quota::kCostLiveChatList) {
+      setChatStatus(quotaBlockedMessage(q));
+      return;
+    }
+  }
+  {
     std::lock_guard<std::mutex> lock(mu_);
     inbox_.clear();
     chatStatus_ = "Connecting to YouTube...";
@@ -650,6 +735,20 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
     if (!refresh()) return;
   }
 
+  // Quota gate before the resolve call (videos.list = 1 unit).
+  {
+    Quota q;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      quota_.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
+      q = quota_;
+    }
+    if (q.remaining() < Quota::kCostVideosList + Quota::kCostLiveChatList) {
+      setChatStatus(quotaBlockedMessage(q));
+      return;
+    }
+  }
+
   setChatStatus("Resolving live chat for " + videoId + "...");
   auto videos = http::request(
       "https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" +
@@ -657,7 +756,19 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       {"Authorization: Bearer " + token.accessToken, "Accept: application/json"},
       {}, &chatStop_);
   if (chatStop_.load()) return;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    quota_.spend(Quota::kCostVideosList);
+  }
   if (!videos.ok()) {
+    auto vj = json::Value::parse(videos.body);
+    std::string reason = apiReason(vj ? &*vj : nullptr);
+    if (reason == "quotaExceeded" || reason == "dailyLimitExceeded") {
+      std::lock_guard<std::mutex> lock(mu_);
+      quota_.used = Quota::kBudget;
+      setChatStatus("YouTube API quota exceeded for this project. " + quotaBlockedMessage(quota_));
+      return;
+    }
     setChatStatus("YouTube: " + videos.errorText());
     return;
   }
@@ -678,7 +789,25 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
   std::string pageToken;
   bool firstPage = true;
   bool forceRefresh = false;
-  int pollMs = 3000;
+  int consecutive401 = 0;
+  // streamList pushes messages over a ~10s server-held connection (see
+  // liveChatMessages.streamList docs). Each open/reconnect is one API call
+  // (5 units). We self-throttle reconnections so the rolling 24h budget is
+  // never exceeded.
+  constexpr int kReconnectFloorMs = 5000;
+
+  auto budgetStatus = [&]() -> std::string {
+    Quota q;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      q = quota_;
+    }
+    const int safeMs = computeSafePollMs(q, kReconnectFloorMs,
+                                         static_cast<int64_t>(std::time(nullptr)));
+    return " · quota " + std::to_string(q.remaining()) + "/" +
+           std::to_string(Quota::kBudget) + " left · reconnect " +
+           std::to_string((safeMs + 500) / 1000) + "s";
+  };
 
   while (!chatStop_.load()) {
     if (forceRefresh ||
@@ -687,84 +816,204 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       if (!refresh()) return;
     }
 
+    // --- quota gate (hard stop, never exceed) ---
+    Quota qSnap;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      quota_.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
+      qSnap = quota_;
+    }
+    if (qSnap.remaining() < Quota::kCostLiveChatList) {
+      setChatStatus(quotaBlockedMessage(qSnap));
+      return;
+    }
+
     std::string url =
-        "https://www.googleapis.com/youtube/v3/liveChat/messages"
+        "https://www.googleapis.com/youtube/v3/liveChat/messages/stream"
         "?part=snippet,authorDetails&maxResults=200&liveChatId=" +
         util::percentEncode(liveChatId);
     if (!pageToken.empty()) url += "&pageToken=" + util::percentEncode(pageToken);
 
-    auto res = http::request(url, {"Authorization: Bearer " + token.accessToken,
-                                   "Accept: application/json"}, {}, &chatStop_);
+    std::string buffer;
+    bool gotMessage = false;
+    bool gotOffline = false;
+    std::string offlineStatus;
+    int batchCount = 0;
+
+    auto processBuffer = [&]() -> bool {
+      // streamList delivers one or more JSON objects over the connection.
+      // Parse complete top-level objects incrementally as they arrive.
+      for (;;) {
+        size_t start = buffer.find('{');
+        if (start == std::string::npos) {
+          buffer.clear();
+          return true;
+        }
+        if (start > 0) buffer.erase(0, start);
+        int depth = 0;
+        bool inString = false;
+        bool escape = false;
+        size_t end = std::string::npos;
+        for (size_t i = 0; i < buffer.size(); i++) {
+          char c = buffer[i];
+          if (inString) {
+            if (escape) { escape = false; continue; }
+            if (c == '\\') { escape = true; continue; }
+            if (c == '"') inString = false;
+            continue;
+          }
+          if (c == '"') { inString = true; continue; }
+          if (c == '{') depth++;
+          else if (c == '}') {
+            depth--;
+            if (depth == 0) { end = i; break; }
+          }
+        }
+        if (end == std::string::npos) {
+          if (buffer.size() > 2 * 1024 * 1024) buffer.clear(); // safety cap
+          return true; // need more data
+        }
+        std::string obj = buffer.substr(0, end + 1);
+        buffer.erase(0, end + 1);
+
+        auto root = json::Value::parse(obj);
+        if (!root) continue;
+        gotMessage = true;
+
+        const json::Value *offline = root->find("offlineAt");
+        if (offline && offline->isString() && !offline->string.empty()) {
+          gotOffline = true;
+          offlineStatus = "Live chat ended." + budgetStatus();
+          return false; // abort stream
+        }
+
+        const json::Value *next = root->find("nextPageToken");
+        if (next && next->isString() && !next->string.empty()) pageToken = next->string;
+
+        const json::Value *items = root->find("items");
+        if (items && items->isArray()) {
+          if (!firstPage) {
+            for (const auto &item : items->array) {
+              const json::Value *snippet = item.find("snippet");
+              if (!snippet) continue;
+              const json::Value *text = snippet->find("displayMessage");
+              if (!text || !text->isString() || text->string.empty()) continue;
+              Message msg;
+              const json::Value *id = item.find("id");
+              if (id && id->isString()) msg.id = id->string;
+              const json::Value *author = json::path(&item, {"authorDetails", "displayName"});
+              if (author && author->isString()) msg.author = author->string;
+              msg.text = text->string;
+              pushMessage(std::move(msg));
+              batchCount++;
+            }
+          }
+          firstPage = false;
+        }
+
+        std::string status = "Live chat connected (streaming)";
+        if (batchCount > 0) status += " · " + std::to_string(batchCount) + " new";
+        else status += " · waiting";
+        status += budgetStatus();
+        setChatStatus(status);
+      }
+    };
+
+    auto res = http::streamRequest(
+        url,
+        {"Authorization: Bearer " + token.accessToken, "Accept: application/json"},
+        &chatStop_,
+        [&](const char *data, size_t n) -> bool {
+          if (chatStop_.load()) return false;
+          buffer.append(data, n);
+          return processBuffer();
+        });
+
     if (chatStop_.load()) return;
 
+    // Count the request against the local budget regardless of outcome.
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      quota_.spend(Quota::kCostLiveChatList);
+    }
+
+    if (gotOffline) {
+      setChatStatus(offlineStatus);
+      return;
+    }
+
     if (res.status == 401) {
+      consecutive401++;
+      if (consecutive401 > 10) {
+        setChatStatus("Repeated 401 Unauthorized from YouTube; stopping to protect quota. Check OAuth credentials.");
+        return;
+      }
       forceRefresh = true;
-      setChatStatus("Access token expired; refreshing...");
-      sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 250);
+      setChatStatus("Access token expired; refreshing..." + budgetStatus());
+      sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 2000);
       continue;
     }
+    consecutive401 = 0;
+
     if (!res.ok()) {
-      auto root = json::Value::parse(res.body);
+      auto root = json::Value::parse(buffer.empty() ? res.body : buffer);
       std::string reason = apiReason(root ? &*root : nullptr);
-      std::string message = res.errorText();
-      if (reason == "rateLimitExceeded") {
-        setChatStatus("YouTube rate limit; waiting...");
-        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 10000);
-        continue;
-      }
-      if (res.status >= 500) {
-        setChatStatus("YouTube temporarily unavailable; retrying...");
-        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 5000);
-        continue;
-      }
-      setChatStatus("Live chat error: " + message);
-      return;
-    }
-
-    auto root = json::Value::parse(res.body);
-    if (!root) {
-      setChatStatus("Could not parse live chat response");
-      return;
-    }
-    const json::Value *offline = root->find("offlineAt");
-    if (offline && offline->isString() && !offline->string.empty()) {
-      setChatStatus("Live chat ended.");
-      return;
-    }
-
-    const json::Value *items = root->find("items");
-    const bool wasFirstPage = firstPage;
-    if (items && items->isArray()) {
-      if (!firstPage) {
-        for (const auto &item : items->array) {
-          const json::Value *snippet = item.find("snippet");
-          if (!snippet) continue;
-          const json::Value *text = snippet->find("displayMessage");
-          if (!text || !text->isString() || text->string.empty()) continue;
-          Message msg;
-          const json::Value *id = item.find("id");
-          if (id && id->isString()) msg.id = id->string;
-          const json::Value *author = json::path(&item, {"authorDetails", "displayName"});
-          if (author && author->isString()) msg.author = author->string;
-          msg.text = text->string;
-          pushMessage(std::move(msg));
+      if (reason == "quotaExceeded" || reason == "dailyLimitExceeded" ||
+          reason == "quotaExceededDaily") {
+        Quota q;
+        {
+          std::lock_guard<std::mutex> lock(mu_);
+          quota_.used = Quota::kBudget;
+          q = quota_;
         }
+        setChatStatus("YouTube API quota exceeded for this project. " + quotaBlockedMessage(q));
+        return;
       }
-      firstPage = false;
+      if (reason == "rateLimitExceeded" || reason == "userRateLimitExceeded" ||
+          res.status == 403) {
+        setChatStatus("YouTube rate/permission limit (HTTP " +
+                      std::to_string(res.status) + "); backing off..." + budgetStatus());
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 60000);
+        continue;
+      }
+      // A clean server-side close after ~10s is normal for streamList. If we
+      // already received a valid payload (got pageToken/items), treat as a
+      // normal rotation and reconnect below. Only back off on real errors with
+      // no usable payload.
+      if (!gotMessage) {
+        if (res.status >= 500) {
+          setChatStatus("YouTube temporarily unavailable; retrying..." + budgetStatus());
+          sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 15000);
+          continue;
+        }
+        // No payload at all: could be a hard error. Back off a bit but don't
+        // spin; the quota gate below still applies.
+        std::string msg = res.errorText();
+        if (msg.empty()) msg = "stream ended without data (HTTP " + std::to_string(res.status) + ")";
+        setChatStatus("Live chat: " + msg + budgetStatus());
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 5000);
+        // fall through to quota-gated reconnect wait
+      }
     }
 
-    const json::Value *next = root->find("nextPageToken");
-    if (next && next->isString()) pageToken = next->string;
-    const json::Value *interval = root->find("pollingIntervalMillis");
-    if (interval && interval->isNumber()) {
-      pollMs = util::clampInt(static_cast<int>(interval->integer(3000)), 1000, 15000);
+    Quota qAfter;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      qAfter = quota_;
     }
-    int count = (!wasFirstPage && items && items->isArray())
-                    ? static_cast<int>(items->array.size())
-                    : 0;
-    setChatStatus("Live chat connected" +
-                  (count > 0 ? " · " + std::to_string(count) + " new" : " · waiting"));
-    sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, pollMs);
+    if (qAfter.remaining() < Quota::kCostLiveChatList) {
+      setChatStatus(quotaBlockedMessage(qAfter));
+      return;
+    }
+
+    const int waitMs = computeSafePollMs(qAfter, kReconnectFloorMs,
+                                         static_cast<int64_t>(std::time(nullptr)));
+    if (gotMessage || res.ok()) {
+      setChatStatus(std::string("Live chat ") + (gotMessage ? "connected" : "idle") +
+                    " · reconnecting in " + std::to_string((waitMs + 500) / 1000) + "s" +
+                    budgetStatus());
+    }
+    sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, waitMs);
   }
 }
 

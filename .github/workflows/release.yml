@@ -1,0 +1,183 @@
+name: Nightly build & release
+
+on:
+  schedule:
+    # 08:00 UTC nightly
+    - cron: '0 8 * * *'
+  push:
+    branches: [master]
+    paths:
+      - 'client/**'
+      - 'src/**'
+      - 'include/**'
+      - 'lib/**'
+      - 'logo.png'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            archive: tar.gz
+            exe: crumbtroller
+          - name: macos-arm64
+            os: macos-14
+            archive: zip
+            exe: crumbtroller
+          - name: windows-x86_64
+            os: windows-2022
+            archive: zip
+            exe: crumbtroller.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libsdl2-dev libgl1-mesa-dev libcurl4-openssl-dev zlib1g-dev
+
+      - name: Install deps (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install cmake sdl2 curl || true
+
+      - name: Setup MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-SDL2
+            mingw-w64-x86_64-curl
+            mingw-w64-x86_64-zlib
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cmake -S client -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: cmake --build build -j 4
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cmake --build build -j 4
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/crumbtroller
+          cp build/crumbtroller dist/crumbtroller/
+          cp README.md dist/crumbtroller/ || true
+          cp logo.png dist/crumbtroller/ || true
+          chmod +x dist/crumbtroller/crumbtroller
+          tar -C dist -czf crumbtroller-${{ matrix.name }}.tar.gz crumbtroller
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist/crumbtroller
+          cp build/crumbtroller dist/crumbtroller/
+          cp README.md dist/crumbtroller/ || true
+          cp logo.png dist/crumbtroller/ || true
+          chmod +x dist/crumbtroller/crumbtroller
+          (cd dist && zip -r ../crumbtroller-${{ matrix.name }}.zip crumbtroller)
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          mkdir -p dist/crumbtroller
+          cp build/crumbtroller.exe dist/crumbtroller/
+          # Bundle MinGW runtime DLLs so it runs on stock Windows.
+          ldd dist/crumbtroller/crumbtroller.exe | grep -i mingw64 | awk '{print $3}' | xargs -I{} cp -u {} dist/crumbtroller/ || true
+          # Also grab the common SDL2/curl/zlib DLLs by name if present.
+          for dll in SDL2.dll libcurl-4.dll zlib1.dll libbrotlidec.dll libbrotlicommon.dll libidn2-0.dll \
+                     libnghttp2-14.dll libpsl-5.dll libssh2-1.dll libssl-3-x64.dll libcrypto-3-x64.dll \
+                     libzstd.dll libunistring-5.dll libiconv-2.dll libintl-8.dll libwinpthread-1.dll \
+                     libgcc_s_seh-1.dll libstdc++-6.dll; do
+            p=$(command -v $dll 2>/dev/null || true)
+            if [ -n "$p" ]; then cp -u "$p" dist/crumbtroller/; fi
+          done
+          cp README.md dist/crumbtroller/ || true
+          cp logo.png dist/crumbtroller/ || true
+          cd dist && powershell.exe -NoProfile -Command "Compress-Archive -Path 'crumbtroller' -DestinationPath '../crumbtroller-${{ matrix.name }}.zip' -Force"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crumbtroller-${{ matrix.name }}
+          path: |
+            crumbtroller-${{ matrix.name }}.tar.gz
+            crumbtroller-${{ matrix.name }}.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish nightly release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute tag
+        id: meta
+        run: |
+          DATE=$(date -u +'%Y.%m.%d')
+          SHORTSHA=$(git rev-parse --short HEAD)
+          # unique per run so re-runs don't collide
+          TAG="nightly-${DATE}-${SHORTSHA}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "name=Nightly ${DATE} (${SHORTSHA})" >> "$GITHUB_OUTPUT"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          prerelease: true
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            dist/crumbtroller-linux-x86_64.tar.gz
+            dist/crumbtroller-macos-arm64.zip
+            dist/crumbtroller-windows-x86_64.zip

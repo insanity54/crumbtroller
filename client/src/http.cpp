@@ -2,6 +2,7 @@
 
 #include <curl/curl.h>
 
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -103,6 +104,87 @@ Response request(const std::string &url, const std::vector<std::string> &headers
     res.error = errbuf[0] ? errbuf : curl_easy_strerror(rc);
   } else {
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &res.status);
+  }
+
+  if (list) curl_slist_free_all(list);
+  curl_easy_cleanup(curl);
+  return res;
+}
+
+namespace {
+struct StreamState {
+  std::string *body = nullptr;
+  const std::function<bool(const char *, size_t)> *onData = nullptr;
+  bool sawData = false;
+};
+
+size_t writeStream(char *ptr, size_t size, size_t nmemb, void *userdata) {
+  auto *st = static_cast<StreamState *>(userdata);
+  const size_t n = size * nmemb;
+  st->sawData = true;
+  if (st->body && st->body->size() < 65536) {
+    st->body->append(ptr, std::min(n, static_cast<size_t>(65536 - st->body->size())));
+  }
+  if (st->onData && !(*st->onData)(ptr, n)) return 0;  // abort transfer
+  return n;
+}
+}  // namespace
+
+Response streamRequest(const std::string &url,
+                       const std::vector<std::string> &headers,
+                       const std::atomic<bool> *cancel,
+                       const std::function<bool(const char *, size_t)> &onData) {
+  globalInit();
+  Response res;
+  CURL *curl = curl_easy_init();
+  if (!curl) {
+    res.error = "curl_easy_init failed";
+    return res;
+  }
+
+  StreamState state;
+  state.body = &res.body;
+  state.onData = &onData;
+
+  char errbuf[CURL_ERROR_SIZE]{};
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeStream);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
+  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+  // No CURLOPT_TIMEOUT: server-streaming connections are long-lived and are
+  // closed by the server or by our cancel/progress callback.
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+  curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 90L);
+  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "crumbtroller/0.1");
+  curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+  curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, shouldCancel);
+  curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool> *>(cancel));
+
+  curl_slist *list = nullptr;
+  for (const auto &h : headers) list = curl_slist_append(list, h.c_str());
+  if (list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+
+  CURLcode rc = curl_easy_perform(curl);
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &res.status);
+
+  if (rc != CURLE_OK) {
+    // If the callback aborted on purpose (we got a complete message / cancel),
+    // don't surface curl's "aborted by callback" as an error.
+    if (rc == CURLE_WRITE_ERROR && (cancel && cancel->load())) {
+      res.error.clear();
+    } else if (rc == CURLE_WRITE_ERROR) {
+      // intentional abort by onData (e.g. got one message) — not an error
+      res.error.clear();
+    } else {
+      res.error = errbuf[0] ? errbuf : curl_easy_strerror(rc);
+    }
   }
 
   if (list) curl_slist_free_all(list);

@@ -10,6 +10,26 @@
 
 namespace yt {
 
+// Quota accounting (YouTube Data API v3, per GCP project).
+// Quota is shared across all users of the same OAuth client project and
+// resets at midnight Pacific Time. We track a conservative local rolling
+// 24-hour budget so the client NEVER exceeds the configured ceiling.
+struct Quota {
+  static constexpr int kDefaultDaily = 10000;      // Google project default
+  static constexpr int kSafetyReserve = 500;       // headroom for shared use
+  static constexpr int kBudget = kDefaultDaily - kSafetyReserve;  // 9500
+  static constexpr int kCostVideosList = 1;
+  static constexpr int kCostLiveChatList = 5;      // per streamList connection (or list request)
+
+  int64_t windowStart = 0;  // Unix epoch seconds (rolling 24h)
+  int used = 0;
+
+  void resetIfExpired(int64_t nowSec);
+  int remaining() const;
+  bool canSpend(int cost, int64_t nowSec);
+  void spend(int cost);
+};
+
 struct Credentials {
   std::string clientId;
   std::string clientSecret;
@@ -41,6 +61,9 @@ class Client {
   void setToken(const Token &token);
   Token token() const;
   void clearToken();
+
+  void setQuota(const Quota &q);
+  Quota quota() const;
 
   // Starts the OAuth loopback flow. The returned URL must be opened by the UI.
   // If the redirect URI is not loopback, the caller can use exchangeCode().
@@ -74,6 +97,7 @@ class Client {
 
   mutable std::mutex mu_;
   Token token_;
+  Quota quota_;
   std::string authStatus_;
   std::string authUrl_;
   std::string chatStatus_;

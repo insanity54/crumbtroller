@@ -49,6 +49,7 @@ bool App::init(std::string configPath, cfg::AppConfig config, std::string &error
     dirty_ = true;
   }
   youtube_.setToken(yt::Token{cfg_.accessToken, cfg_.refreshToken, cfg_.tokenExpiry});
+  youtube_.setQuota(yt::Quota{cfg_.quotaWindowStart, cfg_.quotaUsed});
   if (!controller_.init(error)) return false;
   return true;
 }
@@ -65,6 +66,9 @@ void App::shutdown() {
   cfg_.accessToken = token.accessToken;
   cfg_.refreshToken = token.refreshToken;
   cfg_.tokenExpiry = token.expiresAt;
+  yt::Quota quota = youtube_.quota();
+  cfg_.quotaWindowStart = quota.windowStart;
+  cfg_.quotaUsed = quota.used;
   controller_.shutdown();
   saveConfig();
 }
@@ -229,14 +233,19 @@ void App::processChat(double now) {
 
 void App::syncYoutubeToken() {
   yt::Token token = youtube_.token();
+  yt::Quota quota = youtube_.quota();
   if (token.accessToken == cfg_.accessToken &&
       token.refreshToken == cfg_.refreshToken &&
-      token.expiresAt == cfg_.tokenExpiry) {
+      token.expiresAt == cfg_.tokenExpiry &&
+      quota.windowStart == cfg_.quotaWindowStart &&
+      quota.used == cfg_.quotaUsed) {
     return;
   }
   cfg_.accessToken = token.accessToken;
   cfg_.refreshToken = token.refreshToken;
   cfg_.tokenExpiry = token.expiresAt;
+  cfg_.quotaWindowStart = quota.windowStart;
+  cfg_.quotaUsed = quota.used;
   markDirty(ImGui::GetTime());
 }
 
@@ -459,8 +468,16 @@ void App::drawYoutubePanel() {
   if (running) {
     if (ImGui::Button("Disconnect", ImVec2(104, 0))) youtube_.disconnect();
   } else if (hasYoutubeToken()) {
+    yt::Quota qGate = youtube_.quota();
+    qGate.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
+    const bool quotaOk = qGate.remaining() >= (yt::Quota::kCostVideosList + yt::Quota::kCostLiveChatList);
+    ImGui::BeginDisabled(!quotaOk);
     if (ImGui::Button("Connect", ImVec2(104, 0))) {
       youtube_.connect(cfg_.videoId, credentials());
+    }
+    ImGui::EndDisabled();
+    if (!quotaOk && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("Local quota budget exhausted. Wait for the 24h window to reset.");
     }
   } else {
     if (ImGui::Button("Authorize", ImVec2(104, 0))) {
@@ -475,6 +492,26 @@ void App::drawYoutubePanel() {
                        ellipsize(status, 110).c_str());
     if (ImGui::IsItemHovered() && status.size() > 110) {
       ImGui::SetTooltip("%s", status.c_str());
+    }
+  }
+  {
+    yt::Quota q = youtube_.quota();
+    q.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
+    const int used = q.used;
+    const int rem = q.remaining();
+    ImGui::TextDisabled("API quota (local 24h): %d / %d used  ·  %d left  (resets %s)",
+                        used, yt::Quota::kBudget, rem,
+                        q.windowStart > 0
+                            ? "24h after window start"
+                            : "on first connect");
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip(
+          "YouTube Data API quota is per Google Cloud project (default 10,000 units/day).\n"
+          "liveChatMessages.list costs 5 units per call; videos.list costs 1.\n"
+          "Crumbtroller budgets %d units/day and throttles/stops automatically so it\n"
+          "never exceeds that budget, even on a 24/7 stream. Quota is shared across\n"
+          "all apps using the same OAuth client project.",
+          yt::Quota::kBudget);
     }
   }
 
