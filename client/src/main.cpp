@@ -95,7 +95,7 @@ std::string configPath() {
 void printHelp() {
   std::puts("crumbtroller client\n"
             "\n"
-            "A compact Dear ImGui dashboard and YouTube-chat mapper for the\n"
+            "A compact dashboard and YouTube-chat mapper for the\n"
             "N64 software controller firmware.\n"
             "\n"
             "Usage: crumbtroller [--help]\n"
@@ -108,7 +108,7 @@ void printHelp() {
 // logo.png (embedded at build time by CMake) is decoded here for
 // SDL_SetWindowIcon(). PNG inflate uses zlib when available at build time
 // (N64_CLIENT_HAVE_ZLIB); without it, or on any decode failure, the icon is
-// skipped and the window keeps its default icon — never fatal.
+// skipped and the window keeps its default icon ;  never fatal.
 
 struct LogoImage {
   std::vector<unsigned char> rgba;

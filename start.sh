@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# start.sh — Development helper for crumbtroller
+# start.sh ;  Development helper for crumbtroller
 #
 # Builds and flashes the RP2040-Zero firmware, sanity-checks the USB CDC
 # API, opens the serial monitor, and can (re)build/run the desktop client.
@@ -83,7 +83,7 @@ detect_port() {
 
 ensure_pyserial() {
   python3 -c 'import serial' >/dev/null 2>&1 || {
-    warn "pyserial not installed — the smoke test will be skipped."
+    warn "pyserial not installed ;  the smoke test will be skipped."
     warn "Install it with:  python3 -m pip install --user pyserial"
     return 1
   }
@@ -120,7 +120,7 @@ test_device() {
   python3 tools/n64ctl.py "$port" press A >/dev/null 2>&1 || true
   sleep 0.2
   python3 tools/n64ctl.py "$port" neutral >/dev/null 2>&1 || true
-  ok "Pressed A briefly, then NEUTRAL — check STATE above for btn=0x8000"
+  ok "Pressed A briefly, then NEUTRAL ;  check STATE above for btn=0x8000"
 }
 
 monitor_device() {
@@ -188,7 +188,7 @@ case "$cmd" in
       test_device "$port"
       monitor_device "$port"
     else
-      warn "No CDC port detected after upload — skipping test/monitor."
+      warn "No CDC port detected after upload ;  skipping test/monitor."
       warn "Re-plug the board (normal USB mode, not BOOTSEL) and try:  ./start.sh test"
     fi
     ;;

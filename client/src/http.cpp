@@ -180,7 +180,7 @@ Response streamRequest(const std::string &url,
     if (rc == CURLE_WRITE_ERROR && (cancel && cancel->load())) {
       res.error.clear();
     } else if (rc == CURLE_WRITE_ERROR) {
-      // intentional abort by onData (e.g. got one message) — not an error
+      // intentional abort by onData (e.g. got one message) ;  not an error
       res.error.clear();
     } else {
       res.error = errbuf[0] ? errbuf : curl_easy_strerror(rc);

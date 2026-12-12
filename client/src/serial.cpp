@@ -173,8 +173,10 @@ void SerialPort::drain() {
   if (!isOpen()) return;
   char buf[512];
 #ifdef _WIN32
-  DWORD avail = 0;
-  ClearCommError(static_cast<HANDLE>(handle_), nullptr, &avail);
+  COMSTAT stat{};
+  DWORD errors = 0;
+  if (!ClearCommError(static_cast<HANDLE>(handle_), &errors, &stat)) return;
+  DWORD avail = stat.cbInQue;
   if (avail == 0) return;
   DWORD want = std::min<DWORD>(avail, sizeof(buf));
   DWORD got = 0;
