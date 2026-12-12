@@ -17,7 +17,7 @@ float applyDeadzone(int value) {
   const float max = static_cast<float>(kAxisMax);
   const float dz = static_cast<float>(kStickDeadzone);
   const float scaled = (static_cast<float>(magnitude) - dz) / (max - dz);
-  return (value < 0 ? -1.0f : 1.0f) * std::min(scaled, 1.0f);
+  return (value < 0 ? -1.0f : 1.0f) * (std::min)(scaled, 1.0f);
 }
 
 int toPercent(float value) {

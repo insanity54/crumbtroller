@@ -13,7 +13,10 @@ endif()
 
 include(FetchContent)
 
-find_package(SDL2 REQUIRED)
+find_package(SDL2 CONFIG QUIET)
+if(NOT SDL2_FOUND)
+  find_package(SDL2 REQUIRED)
+endif()
 find_package(OpenGL REQUIRED)
 find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
@@ -25,8 +28,17 @@ if(TARGET SDL2::SDL2)
   set(SDL2_TARGET SDL2::SDL2)
 elseif(TARGET SDL2::SDL2-static)
   set(SDL2_TARGET SDL2::SDL2-static)
-else()
-  message(FATAL_ERROR "SDL2 package found but no SDL2::SDL2 target is available")
+elseif(TARGET SDL2::SDL2main)
+  # some packages only expose SDL2main; try to locate the import lib manually
+  find_library(SDL2_LIBRARY NAMES SDL2 SDL2.dll)
+  if(SDL2_LIBRARY)
+    add_library(sdl2_imported UNKNOWN IMPORTED)
+    set_target_properties(sdl2_imported PROPERTIES IMPORTED_LOCATION "${SDL2_LIBRARY}")
+    set(SDL2_TARGET sdl2_imported)
+  endif()
+endif()
+if(NOT SDL2_TARGET)
+  message(FATAL_ERROR "SDL2 package found but no usable SDL2 target/library is available")
 endif()
 # Optional: used only to inflate the embedded logo.png for the window icon.
 # Builds without zlib still compile and run (just without the custom icon).
@@ -95,9 +107,6 @@ target_include_directories(imgui PUBLIC
   ${imgui_SOURCE_DIR}/backends
   ${imgui_SOURCE_DIR}/misc/cpp)
 target_link_libraries(imgui PUBLIC ${SDL2_TARGET} OpenGL::GL)
-if(WIN32 AND TARGET SDL2::SDL2main)
-  target_link_libraries(imgui PUBLIC SDL2::SDL2main)
-endif()
 
 add_library(nanosvg STATIC src/svg.cpp)
 target_include_directories(nanosvg PUBLIC ${nanosvg_SOURCE_DIR}/src)
@@ -118,11 +127,13 @@ target_include_directories(crumbtroller PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_BINARY_DIR})
 
-target_link_libraries(crumbtroller PRIVATE
-  imgui nanosvg ${SDL2_TARGET} OpenGL::GL CURL::libcurl Threads::Threads)
+# SDL2main must come before SDL2 in the link line on MinGW: its static
+# archive references SDL_* symbols from the SDL2 import library.
 if(WIN32 AND TARGET SDL2::SDL2main)
   target_link_libraries(crumbtroller PRIVATE SDL2::SDL2main)
 endif()
+target_link_libraries(crumbtroller PRIVATE
+  imgui nanosvg ${SDL2_TARGET} OpenGL::GL CURL::libcurl Threads::Threads)
 
 if(ZLIB_FOUND)
   target_link_libraries(crumbtroller PRIVATE ZLIB::ZLIB)
