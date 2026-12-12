@@ -8,3 +8,5 @@ __pycache__/
 /docs/public/
 /docs/resources/_gen/
 /docs/.hugo_build.lock
+.DS_Store
+docs/Screenshot_2026-12-12_02-11-39.png

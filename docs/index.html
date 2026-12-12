@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>crumbtroller — fresh-baked N64 control</title>
+  <meta name="description" content="Software-controlled N64 controller emulator for the RP2040. Drive an N64 over Joybus from USB, a desktop app, or YouTube live chat.">
+  <link rel="icon" type="image/png" href="./static/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/css/main.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav wrap">
+      <a class="brand" href="./">
+        <img src="./static/logo.png" alt="" class="brand-mark" width="28" height="28">
+        <span class="brand-name">crumb<span class="brand-accent">troller</span></span>
+      </a>
+      <button class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="nav-links" id="nav-links">
+        <a class="nav-link" href="#readme">README</a>
+        <a class="nav-link" href="./download.html">Download</a>
+        <a class="nav-icon" href="https://github.com/insanity54/crumbtroller" aria-label="GitHub" title="GitHub" target="_blank" rel="noopener">
+          <svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+        <a class="btn btn-primary btn-small" href="./download.html">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2.75 14A1.75 1.75 0 011 12.25v-2.5a.75.75 0 011.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 00.25-.25v-2.5a.75.75 0 011.5 0v2.5A1.75 1.75 0 0113.25 14z"/><path d="M7.25 7.689V2a.75.75 0 011.5 0v5.689l1.97-1.969a.749.749 0 111.06 1.06l-3.25 3.25a.749.749 0 01-1.06 0L4.22 6.78a.749.749 0 111.06-1.06l1.97 1.969z"/></svg>
+          <span>Download</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">open-source · RP2040 · N64</p>
+          <h1 class="hero-title">Your N64,<br><span class="hero-accent">freshly baked.</span></h1>
+          <p class="hero-lead">Software-controlled N64 controller emulator for the RP2040. Drive an N64 over Joybus from USB, a desktop app, or YouTube live chat.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./download.html">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M2.75 14A1.75 1.75 0 011 12.25v-2.5a.75.75 0 011.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 00.25-.25v-2.5a.75.75 0 011.5 0v2.5A1.75 1.75 0 0113.25 14z"/><path d="M7.25 7.689V2a.75.75 0 011.5 0v5.689l1.97-1.969a.749.749 0 111.06 1.06l-3.25 3.25a.749.749 0 01-1.06 0L4.22 6.78a.749.749 0 111.06-1.06l1.97 1.969z"/></svg>
+              <span>Download the app</span>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/insanity54/crumbtroller" target="_blank" rel="noopener">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+              <span>View on GitHub</span>
+            </a>
+          </div>
+          <p class="hero-note">Mac · Windows · Linux &nbsp;·&nbsp; built on a $5 RP2040</p>
+        </div>
+        <div class="hero-art">
+          <div class="hero-art-card">
+            <img src="./static/n64-controller.svg" alt="N64 controller illustration" class="hero-svg">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="doc" id="readme">
+      <div class="wrap doc-layout">
+        <aside class="doc-aside">
+          <div class="doc-aside-inner">
+            <p class="doc-aside-title">On this page</p>
+            <nav class="toc" id="toc">
+              <a href="#readme">README</a>
+            </nav>
+            <div class="aside-card">
+              <p class="aside-card-title">Get the app</p>
+              <p class="aside-card-text">Prebuilt desktop builds for Mac, Windows &amp; Linux.</p>
+              <a class="btn btn-primary btn-small btn-block" href="./download.html">Download</a>
+            </div>
+          </div>
+        </aside>
+        <article class="prose">
+          <div class="prose-header">
+            <p class="eyebrow">the manual</p>
+            <h2 class="section-title">Everything you need to know.</h2>
+            <p class="prose-lead">The project README, rendered right here. For the source and latest, see <a href="https://github.com/insanity54/crumbtroller" target="_blank" rel="noopener">GitHub</a>.</p>
+          </div>
+          <div class="prose-body" id="readme-body">
+            <p style="color:#9a8d7d">Loading README…</p>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="./static/logo.png" alt="" width="22" height="22">
+        <span>crumbtroller</span>
+        <span class="footer-sep">·</span>
+        <span class="footer-muted">fresh-baked N64 control</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/insanity54/crumbtroller">GitHub</a>
+        <a href="https://github.com/insanity54/crumbtroller/releases">Releases</a>
+        <a href="./download.html">Download</a>
+        <a href="./pp.html">Privacy</a>
+        <a href="./tos.html">Terms</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    const EMBEDDED_README = "# crumbtroller\n\nSoftware-controlled Nintendo 64 controller emulator using a **Waveshare RP2040-Zero** (RP2040, dual-core Cortex-M0+, 2MB flash).\n\nThe board connects to an N64 console's controller port data line and emulates a standard controller. A PC connects over USB-C and sends controller state through a simple serial API. Intended uses: AI control, automation, remote control, and test harnesses.\n\n> **Status:** firmware scaffold. Joybus/PIO, USB CDC API, and minimal rumble-pak accessory handling are implemented as a starting point but require hardware validation with a logic analyzer and real N64 before trusting.\n\n## Scope\n\n- \u2705 N64 controller emulation over Joybus (PIO)\n- \u2705 USB CDC PC control API\n- \u2705 3.3V isolation/protection guidance\n- \u2705 Minimal rumble pak accessory handling (`0x02/0x03`, addr `0x8000`, rumble state reported in `STATE`)\n- \ud83d\udea7 Full Controller Pak/mempak emulation (not implemented)\n- \u274c Console power/reset control (removed from scope intentionally)\n\n## Hardware\n\n| Item | Notes |\n|------|------|\n| Waveshare RP2040-Zero | RP2040, 2MB flash, USB-C |\n| N64 controller port/cable | Data + GND only; 3.3V logic |\n| Protection parts | Series resistor + low-C ESD clamp; see [docs/hardware-isolation.md](docs/hardware-isolation.md) |\n\n### Pin plan\n\n| Function | GPIO | Notes |\n|----------|------|-------|\n| N64 data | `GP2` | 3.3V open-drain through protection circuit. **Never 5V. Never drive high.** |\n| USB | USB-C | PC control API via USB CDC serial |\n\n## Safety / isolation (read before wiring)\n\n**RP2040 GPIO is not 5V tolerant.** N64 controller data is a 3.3V single-wire, bidirectional, open-drain bus. Use protection/isolation as described in [docs/hardware-isolation.md](docs/hardware-isolation.md).\n\nMinimum conservative interface:\n\n- 100R-330R series resistor near RP2040 pin\n- Low-capacitance ESD clamp to 3.3V/GND\n- Common ground between N64 and RP2040 board\n- No 5V on any RP2040 GPIO\n- Firmware must release line when idle / transmit logical 1 by input mode (never drive high)\n\n## Firmware layout\n\n```text\n.\n\u251c\u2500\u2500 docs/\n\u2502   \u2514\u2500\u2500 hardware-isolation.md   # 5V/3.3V protection guidance\n\u251c\u2500\u2500 include/\n\u2502   \u2514\u2500\u2500 config.h                # Pin/config constants\n\u251c\u2500\u2500 lib/\n\u2502   \u2514\u2500\u2500 joybus_n64/             # Minimal RP2040 PIO Joybus N64 console emulator\n\u2502       \u251c\u2500\u2500 include/joybus.pio.h\n\u2502       \u251c\u2500\u2500 include/joybus_n64.h\n\u2502       \u2514\u2500\u2500 src/joybus_n64.cpp\n\u251c\u2500\u2500 src/\n\u2502   \u2514\u2500\u2500 main.cpp                # USB CDC command API + core1 Joybus loop\n\u251c\u2500\u2500 tools/\n\u2502   \u2514\u2500\u2500 n64ctl.py               # Minimal PC CLI client (pyserial)\n\u251c\u2500\u2500 client/                     # Optional desktop app (Dear ImGui + SDL2 + libcurl)\n\u2514\u2500\u2500 platformio.ini              # Earle Philhower Arduino-Pico config\n```\n\n## Build\n\nPrerequisites: PlatformIO Core or VS Code + PlatformIO IDE.\n\n```bash\npio run\n```\n\nUpload (RP2040-Zero UF2 bootloader: hold BOOT while plugging in, or use picotool upload):\n\n```bash\npio run -t upload\n```\n\nSerial monitor:\n\n```bash\npio device monitor -b 115200\n```\n\n## USB CDC API (v0 line protocol)\n\nThe device accepts newline-terminated commands over USB CDC. Responses are line-based.\n\n| Command | Description | Response |\n|---------|-------------|----------|\n| `PING` | Liveness check | `PONG` |\n| `INFO` | Device/firmware info | `INFO ...` |\n| `STATE` | Current controller state | `STATE seq=... btn=0x.... x=.. y=.. rumble=.. last_poll_ms=.. age_ms=..` |\n| `NEUTRAL` | Release all buttons, center stick | `OK NEUTRAL` |\n| `SET <btn_hex16> <x> <y>` | Set full state. `x`,`y` signed -128..127 | `OK SET ...` |\n| `PRESS <BUTTON>` | Press a button | `OK PRESS ...` |\n| `RELEASE <BUTTON>` | Release a button | `OK RELEASE ...` |\n\nButtons: `A B Z START DU DD DL DR L R CU CD CL CR`.\n\nButton bitmask for `SET`: `A=8000 B=4000 Z=2000 START=1000 DU=0800 DD=0400 DL=0200 DR=0100 L=0020 R=0010 CU=0008 CD=0004 CL=0002 CR=0001`.\n\nExample:\n\n```bash\npython -m pip install pyserial\n./tools/n64ctl.py /dev/ttyACM0 ping\n./tools/n64ctl.py /dev/ttyACM0 set 8000 0 0    # A pressed\n./tools/n64ctl.py /dev/ttyACM0 set 0000 60 -20 # stick only\n./tools/n64ctl.py /dev/ttyACM0 neutral\n```\n\n## Desktop client\n\n[`client/`](client/README.md) contains a compact cross-platform app (C++20 + Dear ImGui + SDL2 + libcurl) for driving the controller and mapping YouTube live chat to controller actions. It shows the controller artwork with momentary (hold-only) buttons and a draggable stick that springs back; the SVG and click regions always stay aligned under window scaling. It speaks the USB CDC API above, includes CRUD chat-to-controller mappings with defaults for every button and stick direction, and supports SDL2 gamepads (left stick = analog, A/B/X/Y = A/B/C-left/C-up, D-pad = D-pad, LB/RB = L/R, LT/RT/Back = Z, Start/Back = Start/Z, right stick = C buttons).\n\n```bash\ncmake -S client -B client/build -DCMAKE_BUILD_TYPE=Release\ncmake --build client/build -j\n./client/build/crumbtroller\n```\n\nSee [client/README.md](client/README.md) for platform dependencies, Google OAuth setup,\nmapping semantics, and the config file location.\n\n## Design notes\n\n- **Core split**: Core 1 runs the tight Joybus PIO responder; Core 0 handles USB CDC parsing and updates shared controller state. This avoids USB jitter affecting Joybus turnaround.\n- **Latest-state semantics**: PC writes the desired controller state; N64 polls read the latest state.\n- **Open-drain only**: the PIO uses pindirs to release the line for logical 1. It must never actively drive 3.3V high.\n- **No power/reset control**: intentionally removed; unsafe without proper hardware design.\n\n## Validation checklist\n\n- [ ] Build succeeds in PlatformIO with Earle Philhower core.\n- [ ] Logic analyzer shows valid Joybus encoding and 3.3V levels.\n- [ ] `INFO/RESET` responds with `05 00 02`.\n- [ ] `POLL` returns 4-byte report matching USB-set state.\n- [ ] No 5V observed on data line.\n- [ ] Real N64 recognizes controller and responds to inputs.\n\n## Future idea\n\n- [ ] Virtual Controller Pak: simulate Controller Pak over USB/API, backed by host files.\n";
+    const btn = document.querySelector('.nav-toggle');
+    const links = document.querySelector('.nav-links');
+    btn.addEventListener('click', () => {
+      const open = links.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open);
+    });
+
+    function slugify(text) {
+      return text.toLowerCase().trim()
+        .replace(/[`*_~]/g, '')
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-');
+    }
+
+    function renderReadme(md) {
+      const body = document.getElementById('readme-body');
+      const toc = document.getElementById('toc');
+      marked.setOptions({ gfm: true, breaks: false });
+      body.innerHTML = marked.parse(md);
+
+      const h1 = body.querySelector('h1');
+      if (h1) h1.remove();
+
+      const repo = 'https://github.com/insanity54/crumbtroller/blob/master/';
+      body.querySelectorAll('a[href]').forEach(a => {
+        const href = a.getAttribute('href');
+        if (!href) return;
+        if (href.startsWith('http') || href.startsWith('#') || href.startsWith('mailto:')) return;
+        a.setAttribute('href', repo + href.replace(/^\.\//, ''));
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener');
+      });
+
+      toc.innerHTML = '';
+      body.querySelectorAll('h2, h3').forEach(h => {
+        if (!h.id) h.id = slugify(h.textContent);
+        if (h.tagName === 'H2') {
+          const a = document.createElement('a');
+          a.href = '#' + h.id;
+          a.textContent = h.textContent;
+          toc.appendChild(a);
+        }
+      });
+    }
+
+    async function loadReadme() {
+      // Render embedded README immediately so content is always present.
+      renderReadme(EMBEDDED_README);
+      // Then try to refresh from the latest README on master.
+      const candidates = [
+        'https://raw.githubusercontent.com/insanity54/crumbtroller/master/README.md',
+        './README.md'
+      ];
+      for (const url of candidates) {
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          if (r.ok) { renderReadme(await r.text()); return; }
+        } catch (e) { /* keep embedded */ }
+      }
+    }
+    loadReadme();
+  </script>
+</body>
+</html>
