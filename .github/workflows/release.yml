@@ -35,7 +35,6 @@ jobs:
             os: macos-15
             archive: zip
             exe: crumbtroller
-            experimental: true
           - name: windows-x86_64
             os: windows-2022
             archive: zip
