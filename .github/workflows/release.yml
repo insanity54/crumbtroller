@@ -32,14 +32,14 @@ jobs:
             archive: tar.gz
             exe: crumbtroller
           - name: macos-arm64
-            os: macos-14
+            os: macos-15
             archive: zip
             exe: crumbtroller
+            experimental: true
           - name: windows-x86_64
             os: windows-2022
             archive: zip
             exe: crumbtroller.exe
-            experimental: true
 
     steps:
       - name: Checkout
@@ -78,7 +78,7 @@ jobs:
 
       - name: Configure (macOS)
         if: runner.os == 'macOS'
-        run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S client -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)"
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
