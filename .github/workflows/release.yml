@@ -31,6 +31,10 @@ jobs:
             os: ubuntu-22.04
             archive: tar.gz
             exe: crumbtroller
+          - name: macos-arm64
+            os: macos-14
+            archive: zip
+            exe: crumbtroller
           - name: windows-x86_64
             os: windows-2022
             archive: zip
@@ -205,7 +209,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: ${{ steps.meta.outputs.name }}
-          prerelease: true
+          prerelease: false
           make_latest: true
           generate_release_notes: true
           fail_on_unmatched_files: false
