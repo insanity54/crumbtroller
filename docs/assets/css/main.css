@@ -16,9 +16,9 @@
   --cream: #fff6e6;
   --radius: 14px;
   --radius-sm: 8px;
-  --shadow: 0 8px 28px rgba(0,0,0,0.28);
+  --shadow: 0 2px 8px rgba(0,0,0,0.08);
   --max: 1180px;
-  --font-display: 'Fredoka', system-ui, -apple-system, sans-serif;
+  --font-display: 'Nunito', system-ui, -apple-system, sans-serif;
   --font-body: 'Nunito', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 }
@@ -56,7 +56,6 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
 .site-header {
   position: sticky; top: 0; z-index: 50;
   background: rgba(26, 20, 16, 0.88);
-  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 .nav {
@@ -96,10 +95,9 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
   display: inline-flex; align-items: center; gap: 10px;
   padding: 14px 24px; border-radius: 10px; font-weight: 800; font-size: 1rem;
   text-decoration: none; border: 1px solid transparent; cursor: pointer;
-  transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
   font-family: var(--font-body);
 }
-.btn:hover { transform: translateY(-1px); }
 .btn-primary { background: var(--accent); color: #2a1a0a; }
 .btn-primary:hover { background: var(--accent-strong); color: #2a1a0a; }
 .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line-light); }
@@ -110,20 +108,12 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
 /* Hero */
 .hero {
   padding: 72px 0 40px;
-  background:
-    radial-gradient(ellipse 900px 500px at 75% 20%, rgba(231,166,90,0.13), transparent 70%),
-    radial-gradient(ellipse 600px 400px at 10% 80%, rgba(196,106,42,0.10), transparent 70%),
-    linear-gradient(180deg, #201813 0%, var(--bg) 100%);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
-  overflow: hidden;
 }
 .hero-grid {
   display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 32px; align-items: center;
-}
-.eyebrow {
-  font-size: 0.82rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--accent); margin: 0 0 16px; font-family: var(--font-body);
 }
 .hero-title {
   font-family: var(--font-display);
@@ -139,14 +129,13 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 22px; }
 .hero-note { color: var(--ink-dim); font-size: 0.95rem; margin: 0; font-weight: 600; }
 .hero-art-card {
-  background: linear-gradient(180deg, #2a211a 0%, #1f1813 100%);
+  background: var(--bg-card);
   border: 1px solid var(--line-light);
-  border-radius: 24px;
+  border-radius: var(--radius);
   padding: 28px;
   box-shadow: var(--shadow);
-  transform: rotate(-1.5deg);
 }
-.hero-svg { width: 100%; height: auto; filter: drop-shadow(0 10px 24px rgba(0,0,0,0.35)); }
+.hero-svg { width: 100%; height: auto; }
 
 /* Features */
 .features { padding: 72px 0 56px; }
@@ -247,9 +236,7 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
 /* Download page */
 .page-hero {
   padding: 64px 0 20px;
-  background:
-    radial-gradient(ellipse 800px 400px at 70% 20%, rgba(231,166,90,0.12), transparent 70%),
-    linear-gradient(180deg, #201813 0%, var(--bg) 100%);
+  background: var(--bg);
 }
 .version-note { color: var(--ink-dim); font-weight: 700; margin: 10px 0 0; font-size: 0.95rem; min-height: 1.5em; }
 .version-note a { color: var(--accent); }
@@ -266,14 +253,14 @@ pre code { background: none; padding: 0; color: inherit; font-size: 0.9em; }
   border-radius: 18px;
   padding: 30px 28px;
   text-decoration: none; color: var(--ink);
-  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   min-width: 0;
+  transition: border-color 0.15s ease;
 }
 .download-card:hover {
-  transform: translateY(-3px);
   border-color: var(--accent);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
   color: var(--ink);
+  /* subtle shadow change only */
+  box-shadow: var(--shadow);
 }
 .download-icon {
   width: 64px; height: 64px; border-radius: 16px;
