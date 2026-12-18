@@ -20,6 +20,18 @@ ImVec4 errorColor() { return ImVec4(0.95f, 0.42f, 0.42f, 1.0f); }
 ImVec4 dimColor() { return ImVec4(0.58f, 0.62f, 0.70f, 1.0f); }
 ImVec4 accentColor() { return ImVec4(0.29f, 0.87f, 0.50f, 1.0f); }
 ImVec4 linkColor() { return ImVec4(0.48f, 0.70f, 1.0f, 1.0f); }
+ImVec4 webColor() { return ImVec4(0.36f, 0.85f, 0.52f, 1.0f); }
+ImVec4 apiColor() { return ImVec4(0.36f, 0.60f, 1.0f, 1.0f); }
+
+void colorSquare(ImVec4 color, float size = 12.0f) {
+  ImVec2 p = ImGui::GetCursorScreenPos();
+  float lineH = ImGui::GetTextLineHeight();
+  float y = p.y + (lineH - size) * 0.5f;
+  ImGui::GetWindowDrawList()->AddRectFilled(
+      ImVec2(p.x, y), ImVec2(p.x + size, y + size),
+      ImGui::ColorConvertFloat4ToU32(color), 2.0f);
+  ImGui::Dummy(ImVec2(size, lineH));
+}
 
 bool looksBad(const std::string &s) {
   return s.find("error") != std::string::npos ||
@@ -50,6 +62,7 @@ bool App::init(std::string configPath, cfg::AppConfig config, std::string &error
   }
   youtube_.setToken(yt::Token{cfg_.accessToken, cfg_.refreshToken, cfg_.tokenExpiry});
   youtube_.setQuota(yt::Quota{cfg_.quotaWindowStart, cfg_.quotaUsed});
+  youtube_.setPreferApi(cfg_.youtubeApiFirst);
   if (!controller_.init(error)) return false;
   return true;
 }
@@ -454,14 +467,26 @@ void App::drawYoutubePanel() {
   ImGui::BeginChild("##youtubePanel", ImVec2(0, panelH), true);
 
   bool running = youtube_.chatRunning();
+  yt::Transport transport = youtube_.chatTransport();
   ImGui::TextUnformatted("YouTube chat");
   ImGui::SameLine(0, 8);
   if (running) {
-    ImGui::TextColored(okColor(), "● live");
-  } else if (hasYoutubeToken()) {
-    ImGui::TextDisabled("authorized · web chat ready");
+    ImVec4 c = transport == yt::Transport::Api
+                   ? apiColor()
+                   : (transport == yt::Transport::Web ? webColor() : okColor());
+    colorSquare(c);
+    ImGui::SameLine(0, 4);
+    const char *label = transport == yt::Transport::Api
+                            ? "live · official API"
+                            : (transport == yt::Transport::Web ? "live · web chat"
+                                                               : "connecting...");
+    ImGui::TextColored(c, "%s", label);
   } else {
-    ImGui::TextDisabled("web chat ready");
+    bool preferApi = youtube_.preferApi();
+    colorSquare(preferApi ? apiColor() : webColor());
+    ImGui::SameLine(0, 4);
+    ImGui::TextDisabled("%s priority%s", preferApi ? "official API" : "web chat",
+                        hasYoutubeToken() ? " · authorized" : "");
   }
 
   ImGui::SetNextItemWidth(-112);
@@ -525,6 +550,33 @@ void App::drawYoutubePanel() {
 }
 
 void App::drawSetup(double now) {
+  ImGui::TextUnformatted("YouTube chat connection priority");
+  ImGui::TextDisabled("The primary method is tried first; the other is used as fallback.");
+  bool preferApi = cfg_.youtubeApiFirst;
+  colorSquare(webColor());
+  ImGui::SameLine(0, 6);
+  if (ImGui::RadioButton("Web live chat (green) · primary · no OAuth, 0 API quota",
+                         !preferApi)) {
+    if (preferApi) {
+      cfg_.youtubeApiFirst = false;
+      youtube_.setPreferApi(false);
+      markDirty(now);
+    }
+  }
+  colorSquare(apiColor());
+  ImGui::SameLine(0, 6);
+  if (ImGui::RadioButton("Official Data API (blue) · primary · OAuth, budgeted quota",
+                         preferApi)) {
+    if (!preferApi) {
+      cfg_.youtubeApiFirst = true;
+      youtube_.setPreferApi(true);
+      markDirty(now);
+    }
+  }
+  ImGui::TextDisabled("Fallback: %s. Priority changes apply on the next Connect.",
+                      preferApi ? "web live chat (green)" : "official Data API (blue)");
+  ImGui::Spacing();
+
   ImGuiTreeNodeFlags oauthFlags = ImGuiTreeNodeFlags_SpanAvailWidth;
   if (!hasYoutubeToken()) oauthFlags |= ImGuiTreeNodeFlags_DefaultOpen;
   if (ImGui::CollapsingHeader("YouTube OAuth Setup", oauthFlags)) {

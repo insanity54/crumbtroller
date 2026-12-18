@@ -50,6 +50,8 @@ struct Message {
   std::string text;
 };
 
+enum class Transport { None = 0, Web = 1, Api = 2 };
+
 class Client {
  public:
   Client();
@@ -74,9 +76,15 @@ class Client {
   std::string authStatus() const;
   std::string authUrl() const;
 
+  // Connection priority: false tries YouTube web chat first, true tries the
+  // official OAuth Data API first. The other method is used as fallback.
+  void setPreferApi(bool preferApi) { preferApi_.store(preferApi); }
+  bool preferApi() const { return preferApi_.load(); }
+
   void connect(const std::string &videoId, const Credentials &creds);
   void disconnect();
   bool chatRunning() const { return chatRunning_.load(); }
+  Transport chatTransport() const;
   std::string chatStatus() const;
   std::vector<Message> drainMessages();
 
@@ -94,6 +102,8 @@ class Client {
   void setChatStatus(const std::string &status);
   void chatWorker(std::string videoId, Credentials creds, Token token);
   bool tryInnerTubeChat(const std::string &videoId, std::string &error);
+  bool tryOfficialApiChat(const std::string &videoId, Credentials creds,
+                          Token token, std::string &error);
   void pushMessage(Message msg);
 
   mutable std::mutex mu_;
@@ -106,6 +116,8 @@ class Client {
 
   std::atomic<bool> authBusy_{false};
   std::atomic<bool> chatRunning_{false};
+  std::atomic<bool> preferApi_{false};
+  std::atomic<int> chatTransport_{0};
   std::atomic<bool> authStop_{false};
   std::atomic<bool> chatStop_{false};
   std::condition_variable chatWake_;

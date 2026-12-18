@@ -860,6 +860,7 @@ void Client::connect(const std::string &videoId, const Credentials &creds) {
     inbox_.clear();
     chatStatus_ = "Connecting to YouTube...";
   }
+  chatTransport_.store(static_cast<int>(Transport::None));
   chatStop_ = false;
   chatRunning_ = true;
   chatThread_ = std::thread(&Client::chatWorker, this, id, creds, current);
@@ -870,7 +871,12 @@ void Client::disconnect() {
   chatWake_.notify_all();
   if (chatThread_.joinable()) chatThread_.join();
   chatRunning_ = false;
+  chatTransport_.store(static_cast<int>(Transport::None));
   setChatStatus("Disconnected");
+}
+
+yt::Transport Client::chatTransport() const {
+  return static_cast<Transport>(chatTransport_.load());
 }
 
 void Client::pushMessage(Message msg) {
@@ -1023,29 +1029,17 @@ bool Client::tryInnerTubeChat(const std::string &videoId, std::string &error) {
   return true;
 }
 
-void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
-  struct Finish {
-    std::atomic<bool> &flag;
-    ~Finish() { flag = false; }
-  } finish{chatRunning_};
-
-  // Try YouTube's web live chat first: low latency and no Data API quota.
-  std::string webError;
-  if (tryInnerTubeChat(videoId, webError)) return;
-  if (chatStop_.load()) return;
-
-  // Fall back to the official OAuth Data API (needed for private or restricted
-  // chats, or if the web endpoint is unavailable).
+bool Client::tryOfficialApiChat(const std::string &videoId, Credentials creds,
+                                Token token, std::string &error) {
   if (token.accessToken.empty() && token.refreshToken.empty()) {
-    setChatStatus("Web chat unavailable (" + webError +
-                  "). Authorize YouTube for API fallback.");
-    return;
+    error = "not authorized";
+    return false;
   }
 
   auto refresh = [&]() -> bool {
     std::string err;
     if (!refreshTokenBlocking(creds, token, err, &chatStop_)) {
-      if (!chatStop_.load()) setChatStatus("OAuth refresh failed: " + err);
+      if (!chatStop_.load()) error = "OAuth refresh failed: " + err;
       return false;
     }
     saveToken(token);
@@ -1054,7 +1048,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
 
   if (token.accessToken.empty() ||
       (token.expiresAt > 0 && std::time(nullptr) >= token.expiresAt - 120)) {
-    if (!refresh()) return;
+    if (!refresh()) return false;
   }
 
   // Quota gate before the resolve call (videos.list = 1 unit).
@@ -1066,8 +1060,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       q = quota_;
     }
     if (q.remaining() < Quota::kCostVideosList + Quota::kCostLiveChatList) {
-      setChatStatus(quotaBlockedMessage(q));
-      return;
+      error = quotaBlockedMessage(q);
+      return false;
     }
   }
 
@@ -1077,7 +1071,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
           util::percentEncode(videoId),
       {"Authorization: Bearer " + token.accessToken, "Accept: application/json"},
       {}, &chatStop_);
-  if (chatStop_.load()) return;
+  if (chatStop_.load()) return true;
   {
     std::lock_guard<std::mutex> lock(mu_);
     quota_.spend(Quota::kCostVideosList);
@@ -1088,23 +1082,23 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
     if (reason == "quotaExceeded" || reason == "dailyLimitExceeded") {
       std::lock_guard<std::mutex> lock(mu_);
       quota_.used = Quota::kBudget;
-      setChatStatus("YouTube API quota exceeded for this project. " + quotaBlockedMessage(quota_));
-      return;
+      error = "YouTube API quota exceeded for this project. " + quotaBlockedMessage(quota_);
+      return false;
     }
-    setChatStatus("YouTube: " + videos.errorText());
-    return;
+    error = "YouTube: " + videos.errorText();
+    return false;
   }
   auto videosJson = json::Value::parse(videos.body);
   const json::Value *videoItem = videosJson ? videosJson->find("items") : nullptr;
   if (!videoItem || !videoItem->isArray() || videoItem->array.empty()) {
-    setChatStatus("Video not found or not live: " + videoId);
-    return;
+    error = "Video not found or not live: " + videoId;
+    return false;
   }
   const json::Value *chatId =
       json::path(&videoItem->array[0], {"liveStreamingDetails", "activeLiveChatId"});
   if (!chatId || !chatId->isString() || chatId->string.empty()) {
-    setChatStatus("No active live chat. Is the stream live and chat enabled?");
-    return;
+    error = "No active live chat. Is the stream live and chat enabled?";
+    return false;
   }
 
   const std::string liveChatId = chatId->string;
@@ -1134,7 +1128,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
     if (forceRefresh ||
         (token.expiresAt > 0 && std::time(nullptr) >= token.expiresAt - 120)) {
       forceRefresh = false;
-      if (!refresh()) return;
+      if (!refresh()) return false;
     }
 
     // --- quota gate (hard stop, never exceed) ---
@@ -1145,8 +1139,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       qSnap = quota_;
     }
     if (qSnap.remaining() < Quota::kCostLiveChatList) {
-      setChatStatus(quotaBlockedMessage(qSnap));
-      return;
+      error = quotaBlockedMessage(qSnap);
+      return false;
     }
 
     std::string url =
@@ -1232,7 +1226,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
           firstPage = false;
         }
 
-        std::string status = "Live chat connected (streaming)";
+        std::string status = "Live chat connected (official API)";
         if (batchCount > 0) status += " · " + std::to_string(batchCount) + " new";
         else status += " · waiting";
         status += budgetStatus();
@@ -1254,7 +1248,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
                                  std::chrono::steady_clock::now() - streamStart)
                                  .count();
 
-    if (chatStop_.load()) return;
+    if (chatStop_.load()) return true;
 
     // Count the request against the local budget regardless of outcome.
     {
@@ -1264,14 +1258,14 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
 
     if (gotOffline) {
       setChatStatus(offlineStatus);
-      return;
+      return true;
     }
 
     if (res.status == 401) {
       consecutive401++;
       if (consecutive401 > 10) {
-        setChatStatus("Repeated 401 Unauthorized from YouTube; stopping to protect quota. Check OAuth credentials.");
-        return;
+        error = "Repeated 401 Unauthorized from YouTube; check OAuth credentials.";
+        return false;
       }
       forceRefresh = true;
       setChatStatus("Access token expired; refreshing..." + budgetStatus());
@@ -1291,8 +1285,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
           quota_.used = Quota::kBudget;
           q = quota_;
         }
-        setChatStatus("YouTube API quota exceeded for this project. " + quotaBlockedMessage(q));
-        return;
+        error = "YouTube API quota exceeded for this project. " + quotaBlockedMessage(q);
+        return false;
       }
       if (reason == "rateLimitExceeded" || reason == "userRateLimitExceeded" ||
           res.status == 403) {
@@ -1327,8 +1321,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       qAfter = quota_;
     }
     if (qAfter.remaining() < Quota::kCostLiveChatList) {
-      setChatStatus(quotaBlockedMessage(qAfter));
-      return;
+      error = quotaBlockedMessage(qAfter);
+      return false;
     }
 
     // A healthy stream runs for several seconds and/or returned a payload.
@@ -1337,12 +1331,59 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
     const bool healthy = streamMs >= 2000 && (gotMessage || res.ok());
     const int waitMs = healthy ? kHealthyReconnectMs : kUnhealthyReconnectMs;
     if (gotMessage || res.ok()) {
-      setChatStatus(std::string("Live chat ") + (gotMessage ? "connected" : "idle") +
+      setChatStatus(std::string("Live chat connected (official API)") +
                     " · reconnecting in " + std::to_string((waitMs + 500) / 1000) + "s" +
                     budgetStatus());
     }
     sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, waitMs);
   }
+  return true;
+}
+
+void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
+  struct Finish {
+    std::atomic<bool> &flag;
+    std::atomic<int> &transport;
+    ~Finish() {
+      flag = false;
+      transport.store(static_cast<int>(Transport::None));
+    }
+  } finish{chatRunning_, chatTransport_};
+
+  std::string webError;
+  std::string apiError;
+
+  auto tryWeb = [&]() -> bool {
+    chatTransport_.store(static_cast<int>(Transport::Web));
+    return tryInnerTubeChat(videoId, webError);
+  };
+  auto tryApi = [&]() -> bool {
+    if (token.accessToken.empty() && token.refreshToken.empty()) {
+      apiError = "not authorized";
+      return false;
+    }
+    chatTransport_.store(static_cast<int>(Transport::Api));
+    return tryOfficialApiChat(videoId, creds, token, apiError);
+  };
+
+  if (preferApi_.load()) {
+    if (tryApi()) return;
+    if (chatStop_.load()) return;
+    if (tryWeb()) return;
+  } else {
+    if (tryWeb()) return;
+    if (chatStop_.load()) return;
+    if (tryApi()) return;
+  }
+  if (chatStop_.load()) return;
+
+  std::string msg = "YouTube chat unavailable";
+  if (!webError.empty()) msg += " · web: " + webError;
+  if (!apiError.empty()) {
+    msg += " · API: " + apiError;
+    if (apiError == "not authorized") msg += " (authorize for API fallback)";
+  }
+  setChatStatus(msg);
 }
 
 void Client::poll() {
