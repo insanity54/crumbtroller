@@ -82,13 +82,15 @@ constexpr PillButton kPills[] = {
 };
 
 // Analog stick (button="THUMBSTICK"): ellipse cx=192.422 cy=207.498 rx=20.137
-// ry=19.459. The interactive overlay is 2x the SVG artwork size.
+// ry=19.459. The interactive overlay is 2x the SVG artwork size, then reduced
+// by about 10px at the default window size (~7 SVG units of diameter).
 constexpr float kStickX = 192.42206f;
 constexpr float kStickY = 207.49794f;
 constexpr float kStickR = 20.136665f;
-constexpr float kStickOverlayScale = 2.0f;
-constexpr float kStickHitR = 24.0f * kStickOverlayScale;
-constexpr float kStickTravel = 12.5f * kStickOverlayScale;
+constexpr float kStickOverlayR = kStickR * 2.0f - 3.5f;
+constexpr float kStickHitR = 48.0f - 3.5f;
+constexpr float kStickTravel =
+    25.0f * (kStickOverlayR / (kStickR * 2.0f));
 
 void centeredText(ImDrawList *dl, ImVec2 center, float size, ImU32 color,
                   const char *text, ImU32 shadow = 0) {
@@ -332,7 +334,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       changed = true;
     }
 
-    const float stickR = kStickR * kStickOverlayScale;
+    const float stickR = kStickOverlayR;
     dl->AddCircle(center, (stickR + 1.5f) * scale,
                   active ? kAccent : (hovered ? kHover : IM_COL32(95, 102, 120, 150)),
                   0, 1.5f);
