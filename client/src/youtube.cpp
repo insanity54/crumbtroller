@@ -143,24 +143,6 @@ std::string quotaBlockedMessage(const Quota &q) {
          " to avoid exceeding the 10,000/day project limit.";
 }
 
-int computeSafePollMs(const Quota &q, int serverMs, int64_t nowSec) {
-  // Never poll faster than the server asks. Also enforce a minimum interval
-  // derived from remaining quota over the REMAINING window time so a
-  // long-running chat cannot exhaust the daily budget.
-  const int64_t resetAt = q.windowStart > 0 ? (q.windowStart + 24 * 60 * 60)
-                                            : (nowSec + 24 * 60 * 60);
-  const int64_t remainingMs = std::max<int64_t>(60 * 1000, (resetAt - nowSec) * 1000);
-  const int64_t maxReq = std::max<int64_t>(1, q.remaining() / Quota::kCostLiveChatList);
-  const int64_t budgetMinMs = (remainingMs + maxReq - 1) / maxReq;  // ceil
-  int64_t ms = std::max<int64_t>(serverMs, budgetMinMs);
-  // Hard floor: never poll more than once per 5 seconds, even if quota looks
-  // plentiful. This caps worst-case request rate to 720 calls/hr (3600 units/hr).
-  ms = std::max<int64_t>(ms, 5000);
-  // Hard ceiling: no point waiting more than 15 minutes between polls.
-  ms = std::min<int64_t>(ms, 15 * 60 * 1000);
-  return static_cast<int>(ms);
-}
-
 std::map<std::string, std::string> parseQuery(std::string_view query) {
   std::map<std::string, std::string> out;
   size_t start = 0;
@@ -796,9 +778,11 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
   int consecutive401 = 0;
   // streamList pushes messages over a ~10s server-held connection (see
   // liveChatMessages.streamList docs). Each open/reconnect is one API call
-  // (5 units). We self-throttle reconnections so the rolling 24h budget is
-  // never exceeded.
-  constexpr int kReconnectFloorMs = 5000;
+  // (5 units). Reconnect promptly after a normal server close so new chat
+  // messages show up with low latency; the hard quota gate below stops before
+  // the rolling 24h budget can ever be exceeded.
+  constexpr int kHealthyReconnectMs = 500;
+  constexpr int kUnhealthyReconnectMs = 5000;
 
   auto budgetStatus = [&]() -> std::string {
     Quota q;
@@ -806,11 +790,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       std::lock_guard<std::mutex> lock(mu_);
       q = quota_;
     }
-    const int safeMs = computeSafePollMs(q, kReconnectFloorMs,
-                                         static_cast<int64_t>(std::time(nullptr)));
     return " · quota " + std::to_string(q.remaining()) + "/" +
-           std::to_string(Quota::kBudget) + " left · reconnect " +
-           std::to_string((safeMs + 500) / 1000) + "s";
+           std::to_string(Quota::kBudget) + " left";
   };
 
   while (!chatStop_.load()) {
@@ -923,6 +904,7 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       }
     };
 
+    const auto streamStart = std::chrono::steady_clock::now();
     auto res = http::streamRequest(
         url,
         {"Authorization: Bearer " + token.accessToken, "Accept: application/json"},
@@ -932,6 +914,9 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
           buffer.append(data, n);
           return processBuffer();
         });
+    const int64_t streamMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now() - streamStart)
+                                 .count();
 
     if (chatStop_.load()) return;
 
@@ -995,8 +980,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
         std::string msg = res.errorText();
         if (msg.empty()) msg = "stream ended without data (HTTP " + std::to_string(res.status) + ")";
         setChatStatus("Live chat: " + msg + budgetStatus());
-        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 5000);
-        // fall through to quota-gated reconnect wait
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, kUnhealthyReconnectMs);
+        continue;
       }
     }
 
@@ -1010,8 +995,11 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
       return;
     }
 
-    const int waitMs = computeSafePollMs(qAfter, kReconnectFloorMs,
-                                         static_cast<int64_t>(std::time(nullptr)));
+    // A healthy stream runs for several seconds and/or returned a payload.
+    // Reconnect promptly; back off on instant closes/errors so they cannot
+    // drain the quota budget in a tight loop.
+    const bool healthy = streamMs >= 2000 && (gotMessage || res.ok());
+    const int waitMs = healthy ? kHealthyReconnectMs : kUnhealthyReconnectMs;
     if (gotMessage || res.ok()) {
       setChatStatus(std::string("Live chat ") + (gotMessage ? "connected" : "idle") +
                     " · reconnecting in " + std::to_string((waitMs + 500) / 1000) + "s" +

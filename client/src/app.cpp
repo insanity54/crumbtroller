@@ -511,10 +511,10 @@ void App::drawYoutubePanel() {
     if (ImGui::IsItemHovered()) {
       ImGui::SetTooltip(
           "YouTube Data API quota is per Google Cloud project (default 10,000 units/day).\n"
-          "liveChatMessages.list costs 5 units per call; videos.list costs 1.\n"
-          "Crumbtroller budgets %d units/day and throttles/stops automatically so it\n"
-          "never exceeds that budget, even on a 24/7 stream. Quota is shared across\n"
-          "all apps using the same OAuth client project.",
+          "liveChatMessages.streamList costs 5 units per connection/reconnect; videos.list costs 1.\n"
+          "Crumbtroller budgets %d units/day and stops automatically if the budget runs\n"
+          "out, so it never exceeds that budget. Quota is shared across all apps using\n"
+          "the same OAuth client project.",
           yt::Quota::kBudget);
     }
   }
