@@ -81,12 +81,14 @@ constexpr PillButton kPills[] = {
     {ctrl::Button::Z, 96.166519f, 229.10258f, 123.743683f, 278.600051f, "Z"},
 };
 
-// Analog stick (button="THUMBSTICK"): ellipse cx=192.422 cy=207.498 rx=20.137 ry=19.459
+// Analog stick (button="THUMBSTICK"): ellipse cx=192.422 cy=207.498 rx=20.137
+// ry=19.459. The interactive overlay is 2x the SVG artwork size.
 constexpr float kStickX = 192.42206f;
 constexpr float kStickY = 207.49794f;
 constexpr float kStickR = 20.136665f;
-constexpr float kStickHitR = 24.0f;
-constexpr float kStickTravel = 12.5f;
+constexpr float kStickOverlayScale = 2.0f;
+constexpr float kStickHitR = 24.0f * kStickOverlayScale;
+constexpr float kStickTravel = 12.5f * kStickOverlayScale;
 
 void centeredText(ImDrawList *dl, ImVec2 center, float size, ImU32 color,
                   const char *text, ImU32 shadow = 0) {
@@ -330,7 +332,8 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       changed = true;
     }
 
-    dl->AddCircle(center, (kStickR + 1.5f) * scale,
+    const float stickR = kStickR * kStickOverlayScale;
+    dl->AddCircle(center, (stickR + 1.5f) * scale,
                   active ? kAccent : (hovered ? kHover : IM_COL32(95, 102, 120, 150)),
                   0, 1.5f);
     bool pushed = active || effective.x != 0 || effective.y != 0;
@@ -338,7 +341,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       float kx = kStickX + static_cast<float>(effective.x) / 100.0f * kStickTravel;
       float ky = kStickY - static_cast<float>(effective.y) / 100.0f * kStickTravel;
       ImVec2 knob = P(kx, ky);
-      float knobR = kStickR * 0.55f * scale;
+      float knobR = stickR * 0.55f * scale;
       dl->AddCircleFilled(knob, knobR, kAccentSoft);
       dl->AddCircle(knob, knobR, kAccent, 0, 1.5f);
     }
