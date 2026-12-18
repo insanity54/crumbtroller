@@ -692,7 +692,11 @@ void App::drawSetup(double now) {
 
   ImGuiTreeNodeFlags oauthFlags = ImGuiTreeNodeFlags_SpanAvailWidth;
   if (!hasYoutubeToken()) oauthFlags |= ImGuiTreeNodeFlags_DefaultOpen;
-  if (ImGui::CollapsingHeader("YouTube OAuth Setup", oauthFlags)) {
+  ImGui::PushStyleColor(ImGuiCol_Text, apiColor());
+  const bool oauthOpen =
+      ImGui::CollapsingHeader("YouTube Official Data API OAuth Setup", oauthFlags);
+  ImGui::PopStyleColor();
+  if (oauthOpen) {
     ImGui::TextUnformatted("YouTube chat integration needs a Google Cloud project with youtube API access.");
     ImGui::SameLine(0, 4);
     if (ImGui::Button("https://console.cloud.google.com/apis/dashboard")) {
