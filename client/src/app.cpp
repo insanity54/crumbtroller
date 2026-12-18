@@ -459,9 +459,9 @@ void App::drawYoutubePanel() {
   if (running) {
     ImGui::TextColored(okColor(), "● live");
   } else if (hasYoutubeToken()) {
-    ImGui::TextDisabled("authorized");
+    ImGui::TextDisabled("authorized · web chat ready");
   } else {
-    ImGui::TextDisabled("not authorized");
+    ImGui::TextDisabled("web chat ready");
   }
 
   ImGui::SetNextItemWidth(-112);
@@ -471,23 +471,8 @@ void App::drawYoutubePanel() {
   ImGui::SameLine(0, 4);
   if (running) {
     if (ImGui::Button("Disconnect", ImVec2(104, 0))) youtube_.disconnect();
-  } else if (hasYoutubeToken()) {
-    yt::Quota qGate = youtube_.quota();
-    qGate.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
-    const bool quotaOk = qGate.remaining() >= (yt::Quota::kCostVideosList + yt::Quota::kCostLiveChatList);
-    ImGui::BeginDisabled(!quotaOk);
-    if (ImGui::Button("Connect", ImVec2(104, 0))) {
-      youtube_.connect(cfg_.videoId, credentials());
-    }
-    ImGui::EndDisabled();
-    if (!quotaOk && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip("Local quota budget exhausted. Wait for the 24h window to reset.");
-    }
-  } else {
-    if (ImGui::Button("Authorize", ImVec2(104, 0))) {
-      pendingChatConnect_ = !util::trim(cfg_.videoId).empty();
-      startAuth();
-    }
+  } else if (ImGui::Button("Connect", ImVec2(104, 0))) {
+    youtube_.connect(cfg_.videoId, credentials());
   }
 
   std::string status = youtube_.chatStatus();
@@ -503,18 +488,15 @@ void App::drawYoutubePanel() {
     q.resetIfExpired(static_cast<int64_t>(std::time(nullptr)));
     const int used = q.used;
     const int rem = q.remaining();
-    ImGui::TextDisabled("API quota (local 24h): %d / %d used  ·  %d left  (resets %s)",
-                        used, yt::Quota::kBudget, rem,
-                        q.windowStart > 0
-                            ? "24h after window start"
-                            : "on first connect");
+    ImGui::TextDisabled("API fallback quota (local 24h): %d / %d used  ·  %d left",
+                        used, yt::Quota::kBudget, rem);
     if (ImGui::IsItemHovered()) {
       ImGui::SetTooltip(
-          "YouTube Data API quota is per Google Cloud project (default 10,000 units/day).\n"
-          "liveChatMessages.streamList costs 5 units per connection/reconnect; videos.list costs 1.\n"
-          "Crumbtroller budgets %d units/day and stops automatically if the budget runs\n"
-          "out, so it never exceeds that budget. Quota is shared across all apps using\n"
-          "the same OAuth client project.",
+          "Public chat uses YouTube's web live chat endpoint: 0 API units and low latency.\n"
+          "If that is unavailable, crumbtroller falls back to the official OAuth Data API:\n"
+          "liveChatMessages.streamList costs 5 units per reconnect; videos.list costs 1.\n"
+          "The fallback is budgeted at %d units/day and stops before the 10,000/day\n"
+          "project limit can be exceeded. Quota is shared across apps using the same project.",
           yt::Quota::kBudget);
     }
   }
@@ -551,6 +533,7 @@ void App::drawSetup(double now) {
     if (ImGui::Button("https://console.cloud.google.com/apis/dashboard")) {
       SDL_OpenURL("https://console.cloud.google.com/apis/dashboard");
     }
+    ImGui::TextDisabled("Public live chat works without OAuth. Authorizing enables the official API fallback for private or restricted chats.");
     ImGui::PushItemWidth(-104);
     if (ImGui::InputText("Client ID", &cfg_.clientId)) markDirty(now);
     if (ImGui::InputText("Client secret", &cfg_.clientSecret,

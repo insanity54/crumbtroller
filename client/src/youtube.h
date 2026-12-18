@@ -93,6 +93,7 @@ class Client {
   void setAuthStatus(const std::string &status);
   void setChatStatus(const std::string &status);
   void chatWorker(std::string videoId, Credentials creds, Token token);
+  bool tryInnerTubeChat(const std::string &videoId, std::string &error);
   void pushMessage(Message msg);
 
   mutable std::mutex mu_;

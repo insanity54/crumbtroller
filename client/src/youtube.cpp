@@ -13,6 +13,7 @@
 #include <random>
 #include <sstream>
 #include <string_view>
+#include <unordered_set>
 
 #include "common.h"
 #include "http.h"
@@ -139,7 +140,7 @@ std::string quotaBlockedMessage(const Quota &q) {
   if (q.windowStart <= 0 || resetAt <= now) resetAt = now + 24 * 60 * 60;
   return "YouTube quota budget reached (" + std::to_string(q.used) + "/" +
          std::to_string(Quota::kBudget) + " units used). " +
-         "Connect disabled until " + formatLocalTime(resetAt) +
+         "API fallback disabled until " + formatLocalTime(resetAt) +
          " to avoid exceeding the 10,000/day project limit.";
 }
 
@@ -407,6 +408,204 @@ void sleepInterruptible(std::atomic<bool> &stop, std::condition_variable &cv,
               [&] { return stop.load(); });
 }
 
+// --- InnerTube web live chat helpers ---
+// Public YouTube live chat is available through the same undocumented web
+// endpoint youtube.com uses. It needs no OAuth or Data API quota and refreshes
+// quickly; private/members-only chats still use the official Data API fallback.
+
+std::string extractJsonStringField(const std::string &text, std::string_view key) {
+  std::string needle = "\"" + std::string(key) + "\"";
+  size_t pos = text.find(needle);
+  if (pos == std::string::npos) return {};
+  pos = text.find(':', pos + needle.size());
+  if (pos == std::string::npos) return {};
+  pos++;
+  while (pos < text.size() &&
+         (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n' ||
+          text[pos] == '\r')) {
+    pos++;
+  }
+  if (pos >= text.size() || text[pos] != '"') return {};
+  pos++;
+  std::string out;
+  while (pos < text.size()) {
+    char c = text[pos++];
+    if (c == '"') break;
+    if (c == '\\' && pos < text.size()) {
+      char e = text[pos++];
+      switch (e) {
+        case 'n': out += '\n'; break;
+        case 'r': out += '\r'; break;
+        case 't': out += '\t'; break;
+        default: out += e; break;
+      }
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::string extractBalancedJsonObject(const std::string &text, size_t start) {
+  if (start >= text.size() || text[start] != '{') return {};
+  int depth = 0;
+  bool inString = false;
+  bool escape = false;
+  for (size_t i = start; i < text.size(); i++) {
+    char c = text[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (c == '\\') escape = true;
+      else if (c == '"') inString = false;
+      continue;
+    }
+    if (c == '"') inString = true;
+    else if (c == '{') depth++;
+    else if (c == '}') {
+      depth--;
+      if (depth == 0) return text.substr(start, i - start + 1);
+    }
+  }
+  return {};
+}
+
+bool findLiveChatContinuationIn(const json::Value &value, std::string &out) {
+  if (value.isObject()) {
+    for (const auto &entry : value.object) {
+      if (entry.first == "liveChatRenderer" && entry.second.isObject()) {
+        const json::Value *conts = entry.second.find("continuations");
+        if (conts && conts->isArray()) {
+          for (const auto &c : conts->array) {
+            for (const char *key :
+                 {"invalidationContinuationData", "reloadContinuationData",
+                  "timedContinuationData"}) {
+              const json::Value *data = c.find(key);
+              if (!data) continue;
+              const json::Value *token = data->find("continuation");
+              if (token && token->isString() && !token->string.empty()) {
+                out = token->string;
+                return true;
+              }
+            }
+          }
+        }
+      }
+      if (findLiveChatContinuationIn(entry.second, out)) return true;
+    }
+  } else if (value.isArray()) {
+    for (const auto &item : value.array) {
+      if (findLiveChatContinuationIn(item, out)) return true;
+    }
+  }
+  return false;
+}
+
+bool findLiveChatContinuationFromHtml(const std::string &html,
+                                      std::string &continuation) {
+  size_t pos = 0;
+  const std::string marker = "ytInitialData";
+  while ((pos = html.find(marker, pos)) != std::string::npos) {
+    size_t eq = html.find('=', pos + marker.size());
+    if (eq != std::string::npos && eq - pos < 128) {
+      size_t brace = html.find('{', eq);
+      if (brace != std::string::npos && brace - eq < 32) {
+        std::string obj = extractBalancedJsonObject(html, brace);
+        if (!obj.empty()) {
+          auto root = json::Value::parse(obj);
+          if (root && findLiveChatContinuationIn(*root, continuation)) return true;
+        }
+      }
+    }
+    pos += marker.size();
+  }
+  return false;
+}
+
+std::string jsonEscape(std::string_view text) {
+  std::string out;
+  out.reserve(text.size() + 8);
+  for (char c : text) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x",
+                        static_cast<unsigned char>(c));
+          out += buf;
+        } else {
+          out += c;
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+std::string jsonTextRuns(const json::Value *value) {
+  if (!value) return {};
+  const json::Value *simple = value->find("simpleText");
+  if (simple && simple->isString()) return simple->string;
+  const json::Value *runs = value->find("runs");
+  if (runs && runs->isArray()) {
+    std::string out;
+    for (const auto &run : runs->array) {
+      const json::Value *text = run.find("text");
+      if (text && text->isString()) out += text->string;
+    }
+    return out;
+  }
+  if (value->isString()) return value->string;
+  return {};
+}
+
+bool parseInnerTubeChatAction(const json::Value &action, Message &msg) {
+  const json::Value *add = action.find("addChatItemAction");
+  if (!add) return false;
+  const json::Value *item = add->find("item");
+  if (!item || !item->isObject()) return false;
+  for (const auto &entry : item->object) {
+    const json::Value &renderer = entry.second;
+    if (!renderer.isObject()) continue;
+    std::string text = jsonTextRuns(renderer.find("message"));
+    if (text.empty()) continue;
+    msg = {};
+    const json::Value *id = renderer.find("id");
+    if (id && id->isString()) msg.id = id->string;
+    msg.author = jsonTextRuns(renderer.find("authorName"));
+    if (msg.author.empty()) msg.author = "viewer";
+    msg.text = std::move(text);
+    return true;
+  }
+  return false;
+}
+
+bool nextInnerTubeContinuation(const json::Value &liveChatContinuation,
+                               std::string &continuation, int &timeoutMs) {
+  const json::Value *conts = liveChatContinuation.find("continuations");
+  if (!conts || !conts->isArray()) return false;
+  for (const auto &entry : conts->array) {
+    for (const char *key :
+         {"invalidationContinuationData", "timedContinuationData",
+          "reloadContinuationData"}) {
+      const json::Value *data = entry.find(key);
+      if (!data) continue;
+      const json::Value *token = data->find("continuation");
+      if (!token || !token->isString() || token->string.empty()) continue;
+      continuation = token->string;
+      const json::Value *timeout = data->find("timeoutMs");
+      if (!timeout) timeout = data->find("timeoutDurationMs");
+      timeoutMs = timeout ? static_cast<int>(timeout->integer(1000)) : 1000;
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 Client::Client() = default;
@@ -656,19 +855,6 @@ void Client::connect(const std::string &videoId, const Credentials &creds) {
     return;
   }
   Token current = this->token();
-  if (current.accessToken.empty() && current.refreshToken.empty()) {
-    setChatStatus("Authorize YouTube first (OAuth setup below)");
-    return;
-  }
-  {
-    Quota q = this->quota();
-    const int64_t now = static_cast<int64_t>(std::time(nullptr));
-    q.resetIfExpired(now);
-    if (q.remaining() < Quota::kCostVideosList + Quota::kCostLiveChatList) {
-      setChatStatus(quotaBlockedMessage(q));
-      return;
-    }
-  }
   {
     std::lock_guard<std::mutex> lock(mu_);
     inbox_.clear();
@@ -700,11 +886,161 @@ std::vector<Message> Client::drainMessages() {
   return out;
 }
 
+bool Client::tryInnerTubeChat(const std::string &videoId, std::string &error) {
+  constexpr const char *kWebUserAgent =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+  auto page = http::request(
+      "https://www.youtube.com/live_chat?v=" + util::percentEncode(videoId) +
+          "&is_popout=1",
+      {"User-Agent: " + std::string(kWebUserAgent),
+       "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+       "Accept-Language: en-US,en;q=0.9",
+       "Cookie: CONSENT=YES+1; SOCS=CAI"},
+      {}, &chatStop_);
+  if (chatStop_.load()) return true;
+  if (!page.ok()) {
+    error = "web chat page HTTP " + std::to_string(page.status);
+    return false;
+  }
+
+  std::string continuation;
+  if (!findLiveChatContinuationFromHtml(page.body, continuation)) {
+    error = "no public web chat found";
+    return false;
+  }
+
+  // Read the web client key and version from the page at runtime; never
+  // embed API keys in source.
+  std::string apiKey = extractJsonStringField(page.body, "INNERTUBE_API_KEY");
+  std::string clientVersion =
+      extractJsonStringField(page.body, "INNERTUBE_CLIENT_VERSION");
+  if (apiKey.empty()) {
+    error = "web chat API key missing from page";
+    return false;
+  }
+  if (clientVersion.empty()) {
+    error = "web chat client version missing";
+    return false;
+  }
+
+  const std::string url =
+      "https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=" +
+      util::percentEncode(apiKey) + "&prettyPrint=false";
+  std::vector<std::string> headers = {
+      "Content-Type: application/json",
+      "Accept: application/json",
+      "User-Agent: " + std::string(kWebUserAgent),
+      "Accept-Language: en-US,en;q=0.9",
+      "Origin: https://www.youtube.com",
+      "Referer: https://www.youtube.com/watch?v=" + videoId,
+      "X-YouTube-Client-Name: 1",
+      "X-YouTube-Client-Version: " + clientVersion,
+      "Cookie: CONSENT=YES+1; SOCS=CAI"};
+  auto requestBody = [&](const std::string &token) {
+    return std::string(
+               "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+               "\"clientVersion\":\"") +
+           jsonEscape(clientVersion) +
+           "\",\"hl\":\"en\",\"gl\":\"US\"}},\"continuation\":\"" +
+           jsonEscape(token) + "\"}";
+  };
+
+  std::unordered_set<std::string> seenIds;
+  int consecutiveFailures = 0;
+  while (!chatStop_.load()) {
+    auto res = http::request(url, headers, requestBody(continuation), &chatStop_);
+    if (chatStop_.load()) return true;
+
+    if (!res.ok()) {
+      error = "web chat HTTP " + std::to_string(res.status);
+      if (++consecutiveFailures < 3) {
+        setChatStatus("Web chat retrying (" + error + ")...");
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 1500);
+        continue;
+      }
+      return false;
+    }
+
+    auto root = json::Value::parse(res.body);
+    if (!root) {
+      error = "web chat response parse failed";
+      if (++consecutiveFailures < 3) {
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 1500);
+        continue;
+      }
+      return false;
+    }
+
+    const json::Value *contents = root->find("continuationContents");
+    const json::Value *chat =
+        contents ? contents->find("liveChatContinuation") : nullptr;
+    if (!chat) {
+      const json::Value *err = root->find("error");
+      const json::Value *msg = err ? err->find("message") : nullptr;
+      error = (msg && msg->isString() && !msg->string.empty())
+                  ? msg->string
+                  : "web chat response missing continuation";
+      if (++consecutiveFailures < 3) {
+        sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, 1500);
+        continue;
+      }
+      return false;
+    }
+    consecutiveFailures = 0;
+
+    int batchCount = 0;
+    const json::Value *actions = chat->find("actions");
+    if (actions && actions->isArray()) {
+      for (const auto &action : actions->array) {
+        Message msg;
+        if (!parseInnerTubeChatAction(action, msg)) continue;
+        if (!msg.id.empty() && !seenIds.insert(msg.id).second) continue;
+        pushMessage(std::move(msg));
+        batchCount++;
+      }
+    }
+
+    std::string next;
+    int timeoutMs = 1000;
+    if (!nextInnerTubeContinuation(*chat, next, timeoutMs)) {
+      setChatStatus("Live chat ended.");
+      return true;
+    }
+    continuation = std::move(next);
+
+    std::string status = "Live chat connected (web · no API quota)";
+    if (batchCount > 0) status += " · " + std::to_string(batchCount) + " new";
+    else status += " · waiting";
+    setChatStatus(status);
+
+    // The web continuation advertises a keep-alive timeout (often 10s), but
+    // polling once a second keeps chat latency low at zero API quota.
+    const int waitMs = (std::max)(500, (std::min)(timeoutMs, 1000));
+    sleepInterruptible(chatStop_, chatWake_, chatWakeMu_, waitMs);
+  }
+  return true;
+}
+
 void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
   struct Finish {
     std::atomic<bool> &flag;
     ~Finish() { flag = false; }
   } finish{chatRunning_};
+
+  // Try YouTube's web live chat first: low latency and no Data API quota.
+  std::string webError;
+  if (tryInnerTubeChat(videoId, webError)) return;
+  if (chatStop_.load()) return;
+
+  // Fall back to the official OAuth Data API (needed for private or restricted
+  // chats, or if the web endpoint is unavailable).
+  if (token.accessToken.empty() && token.refreshToken.empty()) {
+    setChatStatus("Web chat unavailable (" + webError +
+                  "). Authorize YouTube for API fallback.");
+    return;
+  }
 
   auto refresh = [&]() -> bool {
     std::string err;
