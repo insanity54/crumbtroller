@@ -214,9 +214,9 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     if (active) {
       dl->AddCircleFilled(center, radius * 1.45f, kAccentGlow);
       dl->AddCircleFilled(center, radius, kAccentSoft);
-      dl->AddCircle(center, radius, kAccent, 2.0f);
+      dl->AddCircle(center, radius, kAccent, 0, 2.0f);
     } else if (hovered) {
-      dl->AddCircle(center, radius + 1.0f, kHover, 1.25f);
+      dl->AddCircle(center, radius + 1.0f, kHover, 0, 1.25f);
     }
     if (b.label[0] != '\0') {
       float fs = (std::max)(7.0f, (std::min)(radius * (std::strlen(b.label) > 1 ? 0.95f : 1.25f), 14.0f));
