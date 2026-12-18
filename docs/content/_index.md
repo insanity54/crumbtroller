@@ -26,6 +26,10 @@ The board connects to an N64 console's controller port data line and emulates a 
 | N64 controller port/cable | Data + GND only; 3.3V logic |
 | Protection parts | Series resistor + low-C ESD clamp; see [docs/hardware-isolation.md](docs/hardware-isolation.md) |
 
+![crumbtroller N64 controller wiring diagram](circuit.png)
+
+*N64 extension cable wiring and RP2040-Zero protection circuit.*
+
 ### Pin plan
 
 | Function | GPIO | Notes |

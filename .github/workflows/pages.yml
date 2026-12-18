@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/**'
       - 'README.md'
+      - 'circuit.png'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
