@@ -56,12 +56,13 @@ struct DirectionButton {
 };
 
 // The D-pad cross (path77) spans x 46.0..108.0, y 84.1..147.1 with 26-unit
-// arms centred on (77.0, 115.6). Each direction covers one arm.
+// arms centred on (77.0, 115.6). Each direction gets a square hit area and a
+// matching square highlight centred on its arrow, spaced so they never overlap.
 constexpr DirectionButton kDirections[] = {
-    {ctrl::Button::DUp, 64.0f, 84.0f, 90.0f, 115.5f, 66.0f, 86.0f, 88.0f, 113.0f, "U"},
-    {ctrl::Button::DDown, 64.0f, 115.5f, 90.0f, 147.0f, 66.0f, 118.0f, 88.0f, 145.0f, "D"},
-    {ctrl::Button::DLeft, 46.0f, 103.0f, 77.0f, 128.0f, 48.0f, 105.0f, 75.0f, 126.0f, "L"},
-    {ctrl::Button::DRight, 77.0f, 103.0f, 108.0f, 128.0f, 79.0f, 105.0f, 106.0f, 126.0f, "R"},
+    {ctrl::Button::DUp, 67.2f, 85.2f, 87.2f, 105.2f, 68.2f, 86.2f, 86.2f, 104.2f, "U"},
+    {ctrl::Button::DDown, 67.2f, 126.0f, 87.2f, 146.0f, 68.2f, 127.0f, 86.2f, 145.0f, "D"},
+    {ctrl::Button::DLeft, 47.3f, 105.6f, 67.3f, 125.6f, 48.3f, 106.6f, 66.3f, 124.6f, "L"},
+    {ctrl::Button::DRight, 87.1f, 105.6f, 107.1f, 125.6f, 88.1f, 106.6f, 106.1f, 124.6f, "R"},
 };
 
 struct PillButton {
