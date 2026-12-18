@@ -60,6 +60,7 @@ class App {
   void triggerMapping(const cfg::Mapping &m, double now);
   void processChat(double now);
   void syncYoutubeToken();
+  void syncYoutubeConnection(double now);
   void markDirty(double now);
   void saveConfig();
 
@@ -91,7 +92,14 @@ class App {
   std::string authUrl_;
   std::string authCode_;
   std::string uiError_;
-  bool pendingChatConnect_ = false;
+  std::string ytActiveVideoId_;
+  bool ytActiveWebEnabled_ = true;
+  bool ytActiveApiEnabled_ = true;
+  bool ytActivePreferApi_ = false;
+  bool ytActiveHasToken_ = false;
+  bool ytSynced_ = false;
+  double ytNextAttemptAt_ = 0.0;
+  double videoIdEditAt_ = -1000.0;
 
   int page_ = 0;
   bool focused_ = true;

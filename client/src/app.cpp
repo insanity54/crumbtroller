@@ -264,6 +264,61 @@ void App::syncYoutubeToken() {
   markDirty(ImGui::GetTime());
 }
 
+void App::syncYoutubeConnection(double now) {
+  const bool webOn = cfg_.youtubeWebEnabled;
+  const bool apiOn = cfg_.youtubeApiEnabled;
+  const bool preferApi = cfg_.youtubeApiFirst;
+  const bool hasToken = hasYoutubeToken();
+  const bool running = youtube_.chatRunning();
+
+  auto rememberTarget = [&](const std::string &id) {
+    ytActiveVideoId_ = id;
+    ytActiveWebEnabled_ = webOn;
+    ytActiveApiEnabled_ = apiOn;
+    ytActivePreferApi_ = preferApi;
+    ytActiveHasToken_ = hasToken;
+  };
+
+  if (!webOn && !apiOn) {
+    if (running || !ytActiveVideoId_.empty() || !ytSynced_) {
+      youtube_.disconnect("No YouTube chat methods enabled.");
+      rememberTarget({});
+    }
+    ytSynced_ = true;
+    return;
+  }
+
+  const std::string id = util::normalizeVideoId(cfg_.videoId);
+  if (id.empty()) {
+    if (running || !ytActiveVideoId_.empty() || !ytSynced_) {
+      youtube_.disconnect("Enter a YouTube video URL or ID");
+      rememberTarget({});
+    }
+    ytSynced_ = true;
+    return;
+  }
+  ytSynced_ = true;
+
+  const bool methodsChanged =
+      webOn != ytActiveWebEnabled_ || apiOn != ytActiveApiEnabled_ ||
+      preferApi != ytActivePreferApi_ || hasToken != ytActiveHasToken_;
+  const bool idChanged = id != ytActiveVideoId_;
+
+  // Wait for typing in the video field to settle before reconnecting.
+  if (idChanged && !methodsChanged && now - videoIdEditAt_ < 0.75) return;
+
+  if (running) {
+    if (!methodsChanged && !idChanged) return;
+    youtube_.disconnect("Reconnecting to YouTube...");
+  } else if (!methodsChanged && !idChanged && now < ytNextAttemptAt_) {
+    return;
+  }
+
+  rememberTarget(id);
+  ytNextAttemptAt_ = now + 5.0;
+  youtube_.connect(id, credentials());
+}
+
 yt::Credentials App::credentials() const {
   yt::Credentials c;
   c.clientId = cfg_.clientId;
@@ -299,10 +354,7 @@ void App::frame() {
   pumpSerial();
   processChat(now);
   syncYoutubeToken();
-  if (pendingChatConnect_ && hasYoutubeToken()) {
-    pendingChatConnect_ = false;
-    youtube_.connect(cfg_.videoId, credentials());
-  }
+  syncYoutubeConnection(now);
 
   ctrl::State effective = effectiveState(now);
 
@@ -507,15 +559,10 @@ void App::drawYoutubePanel() {
     }
   }
 
-  ImGui::SetNextItemWidth(-112);
+  ImGui::SetNextItemWidth(-FLT_MIN);
   if (ImGui::InputTextWithHint("##video", "video URL or ID", &cfg_.videoId)) {
+    videoIdEditAt_ = now;
     markDirty(now);
-  }
-  ImGui::SameLine(0, 4);
-  if (running) {
-    if (ImGui::Button("Disconnect", ImVec2(104, 0))) youtube_.disconnect();
-  } else if (ImGui::Button("Connect", ImVec2(104, 0))) {
-    youtube_.connect(cfg_.videoId, credentials());
   }
 
   std::string status = youtube_.chatStatus();
@@ -595,6 +642,7 @@ void App::drawSetup(double now) {
           cfg_.youtubeApiFirst = !cfg_.youtubeApiFirst;
           youtube_.setPreferApi(cfg_.youtubeApiFirst);
           markDirty(now);
+          syncYoutubeConnection(now);
         }
       }
       ImGui::EndDragDropTarget();
@@ -615,6 +663,7 @@ void App::drawSetup(double now) {
         youtube_.setApiEnabled(enabled);
       }
       markDirty(now);
+      syncYoutubeConnection(now);
     }
     ImGui::SameLine(0, 8);
     const ImVec4 color = method == kWebMethod ? webColor() : apiColor();
@@ -638,7 +687,7 @@ void App::drawSetup(double now) {
     ImGui::SetCursorScreenPos(ImVec2(rowStart.x, rowStart.y + rowH + 4.0f));
     ImGui::PopID();
   }
-  ImGui::TextDisabled("Priority and enable changes apply on the next Connect.");
+  ImGui::TextDisabled("Priority and enable changes apply immediately.");
   ImGui::Spacing();
 
   ImGuiTreeNodeFlags oauthFlags = ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -658,7 +707,6 @@ void App::drawSetup(double now) {
     ImGui::PopItemWidth();
 
     if (ImGui::Button("Authorize in browser")) {
-      pendingChatConnect_ = !util::trim(cfg_.videoId).empty();
       startAuth();
     }
     ImGui::SameLine(0, 4);
@@ -674,7 +722,6 @@ void App::drawSetup(double now) {
         cfg_.refreshToken.clear();
         cfg_.tokenExpiry = 0;
         authUrl_.clear();
-        pendingChatConnect_ = false;
         markDirty(now);
       }
     }

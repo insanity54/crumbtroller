@@ -866,13 +866,13 @@ void Client::connect(const std::string &videoId, const Credentials &creds) {
   chatThread_ = std::thread(&Client::chatWorker, this, id, creds, current);
 }
 
-void Client::disconnect() {
+void Client::disconnect(const std::string &status) {
   chatStop_ = true;
   chatWake_.notify_all();
   if (chatThread_.joinable()) chatThread_.join();
   chatRunning_ = false;
   chatTransport_.store(static_cast<int>(Transport::None));
-  setChatStatus("Disconnected");
+  setChatStatus(status);
 }
 
 yt::Transport Client::chatTransport() const {

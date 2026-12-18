@@ -86,7 +86,7 @@ class Client {
   bool apiEnabled() const { return apiEnabled_.load(); }
 
   void connect(const std::string &videoId, const Credentials &creds);
-  void disconnect();
+  void disconnect(const std::string &status = "Disconnected");
   bool chatRunning() const { return chatRunning_.load(); }
   Transport chatTransport() const;
   std::string chatStatus() const;
