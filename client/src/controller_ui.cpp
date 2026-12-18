@@ -72,11 +72,12 @@ struct PillButton {
 };
 
 // L/R shoulder wedges (button="L"/"R") are half the size of their path
-// bounding boxes, centred on those boxes; Z is the button="Z" rect in the
-// lower body.
+// bounding boxes, centred on those boxes, nudged up and widened slightly
+// (~7 units up / 3.5 units wider ~= 10px / 5px at the default window size);
+// Z is the button="Z" rect in the lower body.
 constexpr PillButton kPills[] = {
-    {ctrl::Button::L, 58.44678f, 30.77520f, 97.68095f, 48.72645f, "L"},
-    {ctrl::Button::R, 288.19766f, 30.77520f, 327.43183f, 48.72645f, "R"},
+    {ctrl::Button::L, 56.69678f, 23.77520f, 99.43095f, 41.72645f, "L"},
+    {ctrl::Button::R, 286.44766f, 23.77520f, 329.18183f, 41.72645f, "R"},
     {ctrl::Button::Z, 96.166519f, 229.10258f, 123.743683f, 278.600051f, "Z"},
 };
 
