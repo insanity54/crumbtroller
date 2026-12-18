@@ -71,11 +71,11 @@ struct PillButton {
   const char *label;
 };
 
-// L/R shoulder wedges (button="L"/"R") sit at the top edges; Z is the
-// button="Z" rect in the lower body.
+// L/R shoulder wedges (button="L"/"R") cover their full path bounding boxes;
+// Z is the button="Z" rect in the lower body.
 constexpr PillButton kPills[] = {
-    {ctrl::Button::L, 62.0f, 27.0f, 94.0f, 45.0f, "L"},
-    {ctrl::Button::R, 291.75f, 27.0f, 323.75f, 45.0f, "R"},
+    {ctrl::Button::L, 38.82969f, 21.79957f, 117.29804f, 57.70208f, "L"},
+    {ctrl::Button::R, 268.58057f, 21.79957f, 347.04892f, 57.70208f, "R"},
     {ctrl::Button::Z, 96.166519f, 229.10258f, 123.743683f, 278.600051f, "Z"},
 };
 
