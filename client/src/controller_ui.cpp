@@ -264,6 +264,10 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
                    active ? IM_COL32(16, 34, 22, 255) : IM_COL32(235, 239, 248, 255),
                    d.label, IM_COL32(0, 0, 0, 110));
     }
+    if (hovered) {
+      const auto &def = ctrl::kButtons[static_cast<size_t>(d.button)];
+      ImGui::SetTooltip("%s", def.name);
+    }
     ImGui::PopID();
   }
 
@@ -285,6 +289,10 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     centeredText(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), fs,
                  active ? IM_COL32(14, 32, 20, 255) : IM_COL32(230, 234, 244, 255),
                  p.label);
+    if (hovered) {
+      const auto &def = ctrl::kButtons[static_cast<size_t>(p.button)];
+      ImGui::SetTooltip("%s", def.name);
+    }
     ImGui::PopID();
   }
 
@@ -334,6 +342,7 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       dl->AddCircleFilled(knob, knobR, kAccentSoft);
       dl->AddCircle(knob, knobR, kAccent, 0, 1.5f);
     }
+    if (hovered) ImGui::SetTooltip("THUMBSTICK");
     ImGui::PopID();
   }
 
