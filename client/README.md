@@ -1,6 +1,6 @@
 ## Features
 
-- **Dashboard** ;  the controller from `src/n64-controller.svg`, with momentary (hold-only) buttons and an L/R/Z overlay. The analog stick is click-dragged and springs back on release; it also contributes when the window is scaled. The SVG and clickable regions always stay aligned regardless of window size.
+- **Dashboard** ;  the controller from `src/crumbtroller.svg`, with momentary (hold-only) buttons and an L/R/Z overlay. The analog stick is click-dragged and springs back on release; it also contributes when the window is scaled. The SVG and clickable regions always stay aligned regardless of window size.
 - **Serial** ;  port picker/detection, connect/disconnect, live link status. State is sent as `SET <btn_hex16> <x> <y>` at up to 60 Hz when it changes. `NEUTRAL` is sent on connect, disconnect, window focus loss, and exit.
 - **YouTube chat** ;  enter a live video URL/ID, authorize with Google OAuth, and receive live chat messages. Only the live chat of an active broadcast can be read.
 - **Chat to controller mappings** ;  full CRUD with case-insensitive `Exact` or `Contains` matching, multi-button actions, stick percentages, and a hold time. First enabled match wins. Defaults cover every N64 button, all four stick directions, and `neutral`.

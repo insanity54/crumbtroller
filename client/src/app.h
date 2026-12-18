@@ -46,6 +46,7 @@ class App {
   void drawSerialBar();
   void drawDashboard(ctrl::State effective);
   void drawChat(ctrl::State effective);
+  void drawSetup(double now);
   void drawYoutubePanel();
   void drawMappings(double now);
   bool startAuth();

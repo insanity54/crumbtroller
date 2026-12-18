@@ -20,7 +20,6 @@ constexpr ImU32 kAccent = IM_COL32(74, 222, 128, 255);
 constexpr ImU32 kAccentSoft = IM_COL32(74, 222, 128, 145);
 constexpr ImU32 kAccentGlow = IM_COL32(74, 222, 128, 42);
 constexpr ImU32 kHover = IM_COL32(96, 165, 250, 220);
-constexpr ImU32 kPill = IM_COL32(38, 42, 52, 220);
 constexpr ImU32 kPillBorder = IM_COL32(105, 112, 130, 220);
 
 struct CircleButton {
@@ -32,35 +31,37 @@ struct CircleButton {
 
 // Button centers/radii match the SVG artwork exactly (no transform offset).
 // Hit regions sit directly atop the drawn buttons regardless of window scaling.
+// Coordinates come from the button="..." elements in crumbtroller.svg
+// (viewBox 0 0 385.75 368.57).
 constexpr CircleButton kCircles[] = {
-    // Start
-    {ctrl::Button::Start, 45.116379, 27.588001, 3.417f, "S", false},
-    // B
-    {ctrl::Button::B, 62.797832, 27.406555, 2.927f, "B", false},
-    // A
-    {ctrl::Button::A, 69.491386, 34.180748, 2.927f, "A", false},
-    // C Left
-    {ctrl::Button::CLeft, 70.371460, 22.412296, 2.503f, "CL", true},
-    // C Down
-    {ctrl::Button::CDown, 75.389641, 27.544521, 2.503f, "CD", true},
-    // C Right
-    {ctrl::Button::CRight, 80.521866, 22.412294, 2.503f, "CR", true},
-    // C Up
-    {ctrl::Button::CUp, 75.503685, 17.223043, 2.503f, "CU", true},
+    // Start (button="START"): circle cx=193.018 cy=133.441 r=13.232
+    {ctrl::Button::Start, 193.01813f, 133.44127f, 13.23196f, "S", false},
+    // B (button="B"): circle cx=268.247 cy=131.116 r=14.926
+    {ctrl::Button::B, 268.24707f, 131.11557f, 14.925757f, "B", false},
+    // A (button="A"): circle cx=286.809 cy=159.223 r=14.926
+    {ctrl::Button::A, 286.80865f, 159.22305f, 14.925757f, "A", false},
+    // C buttons (button="LEFT_C" etc.). The SVG draws direction arrows, so the
+    // overlay only draws the highlight ring and no text label.
+    {ctrl::Button::CLeft, 298.22919f, 114.36631f, 11.761692f, "", true},
+    {ctrl::Button::CDown, 319.34839f, 136.36891f, 11.761692f, "", true},
+    {ctrl::Button::CRight, 339.85999f, 114.18954f, 11.761692f, "", true},
+    {ctrl::Button::CUp, 319.18677f, 94.131485f, 11.761692f, "", true},
 };
 
 struct DirectionButton {
   ctrl::Button button;
-  float hx, hy, hr;       // hit circle
+  float hx0, hy0, hx1, hy1;  // hit rect over the D-pad arm
   float ax0, ay0, ax1, ay1;  // highlight arm
   const char *label;
 };
 
+// The D-pad cross (path77) spans x 46.0..108.0, y 84.1..147.1 with 26-unit
+// arms centred on (77.0, 115.6). Each direction covers one arm.
 constexpr DirectionButton kDirections[] = {
-    {ctrl::Button::DUp, 17.17f, 20.8f, 3.2f, 14.6f, 18.9f, 19.7f, 25.6f, "U"},
-    {ctrl::Button::DDown, 17.17f, 30.4f, 3.2f, 14.6f, 25.6f, 19.7f, 32.4f, "D"},
-    {ctrl::Button::DLeft, 12.0f, 25.62f, 3.2f, 10.4f, 23.2f, 14.6f, 28.1f, "L"},
-    {ctrl::Button::DRight, 22.3f, 25.62f, 3.2f, 19.7f, 23.2f, 23.9f, 28.1f, "R"},
+    {ctrl::Button::DUp, 64.0f, 84.0f, 90.0f, 115.5f, 66.0f, 86.0f, 88.0f, 113.0f, "U"},
+    {ctrl::Button::DDown, 64.0f, 115.5f, 90.0f, 147.0f, 66.0f, 118.0f, 88.0f, 145.0f, "D"},
+    {ctrl::Button::DLeft, 46.0f, 103.0f, 77.0f, 128.0f, 48.0f, 105.0f, 75.0f, 126.0f, "L"},
+    {ctrl::Button::DRight, 77.0f, 103.0f, 108.0f, 128.0f, 79.0f, 105.0f, 106.0f, 126.0f, "R"},
 };
 
 struct PillButton {
@@ -69,16 +70,20 @@ struct PillButton {
   const char *label;
 };
 
+// L/R shoulder wedges (button="L"/"R") sit at the top edges; Z is the
+// button="Z" rect in the lower body.
 constexpr PillButton kPills[] = {
-    {ctrl::Button::L, 7.5f, 8.5f, 16.5f, 12.3f, "L"},
-    {ctrl::Button::R, 73.7f, 8.5f, 82.7f, 12.3f, "R"},
-    {ctrl::Button::Z, 18.7f, 63.4f, 27.1f, 67.3f, "Z"},
+    {ctrl::Button::L, 62.0f, 27.0f, 94.0f, 45.0f, "L"},
+    {ctrl::Button::R, 291.75f, 27.0f, 323.75f, 45.0f, "R"},
+    {ctrl::Button::Z, 96.166519f, 229.10258f, 123.743683f, 278.600051f, "Z"},
 };
 
-constexpr float kStickX = 45.116f;
-constexpr float kStickY = 46.556f;
-constexpr float kStickR = 5.207f;
-constexpr float kStickTravel = 2.95f;
+// Analog stick (button="THUMBSTICK"): ellipse cx=192.422 cy=207.498 rx=20.137 ry=19.459
+constexpr float kStickX = 192.42206f;
+constexpr float kStickY = 207.49794f;
+constexpr float kStickR = 20.136665f;
+constexpr float kStickHitR = 24.0f;
+constexpr float kStickTravel = 12.5f;
 
 void centeredText(ImDrawList *dl, ImVec2 center, float size, ImU32 color,
                   const char *text, ImU32 shadow = 0) {
@@ -213,10 +218,12 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     } else if (hovered) {
       dl->AddCircle(center, radius + 1.0f, kHover, 1.25f);
     }
-    float fs = (std::max)(7.0f, (std::min)(radius * (std::strlen(b.label) > 1 ? 0.95f : 1.25f), 14.0f));
-    centeredText(dl, center, fs,
-                 b.darkLabel ? IM_COL32(20, 22, 26, 255) : IM_COL32(248, 250, 255, 255),
-                 b.label, IM_COL32(0, 0, 0, 110));
+    if (b.label[0] != '\0') {
+      float fs = (std::max)(7.0f, (std::min)(radius * (std::strlen(b.label) > 1 ? 0.95f : 1.25f), 14.0f));
+      centeredText(dl, center, fs,
+                   b.darkLabel ? IM_COL32(20, 22, 26, 255) : IM_COL32(248, 250, 255, 255),
+                   b.label, IM_COL32(0, 0, 0, 110));
+    }
     if (hovered) {
       const auto *def = ctrl::findButton(
           b.button == ctrl::Button::Start ? "START"
@@ -236,23 +243,23 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     const auto &d = kDirections[i];
     ImGui::PushID(100 + static_cast<int>(i));
     bool active = (effective.buttons & ctrl::bit(d.button)) != 0;
-    ImVec2 a = P(d.hx - d.hr, d.hy - d.hr);
-    ImVec2 b = P(d.hx + d.hr, d.hy + d.hr);
+    ImVec2 a = P(d.hx0, d.hy0);
+    ImVec2 b = P(d.hx1, d.hy1);
     auto [hovered, held] = hitButton("##hit", a, b);
     setHeld(d.button, held);
     ImVec2 aa = P(d.ax0, d.ay0);
     ImVec2 bb = P(d.ax1, d.ay1);
     if (active) {
-      dl->AddRectFilled(aa, bb, kAccentSoft, 1.5f * scale);
-      dl->AddRect(aa, bb, kAccent, 1.0f * scale, 0, 1.5f);
+      dl->AddRectFilled(aa, bb, kAccentSoft, 3.0f * scale);
+      dl->AddRect(aa, bb, kAccent, 3.0f * scale, 0, 1.5f);
     } else if (hovered) {
-      dl->AddRect(aa, bb, kHover, 1.5f * scale, 0, 1.0f);
+      dl->AddRect(aa, bb, kHover, 3.0f * scale, 0, 1.0f);
     }
     if (hovered || active) {
-      float fs = (std::max)(7.0f, (std::min)(3.0f * scale, 11.0f));
-      centeredText(dl, P(d.hx, d.hy), fs,
+      float fs = (std::max)(8.0f, (std::min)(8.0f * scale, 14.0f));
+      centeredText(dl, ImVec2((aa.x + bb.x) * 0.5f, (aa.y + bb.y) * 0.5f), fs,
                    active ? IM_COL32(16, 34, 22, 255) : IM_COL32(235, 239, 248, 255),
-                   d.label);
+                   d.label, IM_COL32(0, 0, 0, 110));
     }
     ImGui::PopID();
   }
@@ -266,12 +273,13 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
     ImVec2 b = P(p.x1, p.y1);
     auto [hovered, held] = hitButton("##hit", a, b);
     setHeld(p.button, held);
-    ImU32 fill = active ? kAccentSoft : kPill;
+    ImU32 fill = active ? kAccentSoft : IM_COL32(38, 42, 52, 60);
     ImU32 border = active ? kAccent : (hovered ? kHover : kPillBorder);
-    dl->AddRectFilled(a, b, fill, 2.5f * scale);
-    dl->AddRect(a, b, border, 2.5f * scale, 0, active ? 2.0f : 1.0f);
-    centeredText(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f),
-                 (std::max)(8.0f, (std::min)(4.0f * scale, 14.0f)),
+    float round = (std::min)(4.0f * scale, (b.y - a.y) * 0.3f);
+    dl->AddRectFilled(a, b, fill, round);
+    dl->AddRect(a, b, border, round, 0, active ? 2.0f : 1.0f);
+    float fs = std::clamp((b.y - a.y) * 0.55f, 9.0f, 18.0f);
+    centeredText(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), fs,
                  active ? IM_COL32(14, 32, 20, 255) : IM_COL32(230, 234, 244, 255),
                  p.label);
     ImGui::PopID();
@@ -280,8 +288,8 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
   // Analog stick: click/drag inside the circle, release to spring back.
   {
     ImGui::PushID(300);
-    ImVec2 a = P(kStickX - 6.8f, kStickY - 6.8f);
-    ImVec2 b = P(kStickX + 6.8f, kStickY + 6.8f);
+    ImVec2 a = P(kStickX - kStickHitR, kStickY - kStickHitR);
+    ImVec2 b = P(kStickX + kStickHitR, kStickY + kStickHitR);
     ImGui::SetCursorScreenPos(a);
     ImGui::InvisibleButton("##stick", ImVec2(b.x - a.x, b.y - a.y));
     bool hovered = ImGui::IsItemHovered();
@@ -311,21 +319,18 @@ bool ControllerView::draw(ctrl::State &manual, const ctrl::State &effective,
       changed = true;
     }
 
-    dl->AddCircle(center, (kStickR + 1.0f) * 1.875f * scale,
-                  active ? kAccent : (hovered ? kHover : IM_COL32(95, 102, 120, 180)),
+    dl->AddCircle(center, (kStickR + 1.5f) * scale,
+                  active ? kAccent : (hovered ? kHover : IM_COL32(95, 102, 120, 150)),
                   0, 1.5f);
-    float kx = kStickX + static_cast<float>(effective.x) / 100.0f * kStickTravel;
-    float ky = kStickY - static_cast<float>(effective.y) / 100.0f * kStickTravel;
-    ImVec2 knob = P(kx, ky);
-    dl->AddCircleFilled(ImVec2(knob.x + 1, knob.y + 2), 2.35f * 1.875f * scale,
-                        IM_COL32(0, 0, 0, 80));
-    dl->AddCircleFilled(knob, 2.35f * 1.875f * scale, IM_COL32(188, 195, 210, 255));
-    dl->AddCircle(knob, 2.35f * 1.875f * scale,
-                  (active || effective.x != 0 || effective.y != 0)
-                      ? kAccent
-                      : IM_COL32(92, 100, 118, 255),
-                  0, 1.5f);
-    dl->AddCircleFilled(knob, 0.55f * 1.875f * scale, IM_COL32(80, 88, 102, 255));
+    bool pushed = active || effective.x != 0 || effective.y != 0;
+    if (pushed) {
+      float kx = kStickX + static_cast<float>(effective.x) / 100.0f * kStickTravel;
+      float ky = kStickY - static_cast<float>(effective.y) / 100.0f * kStickTravel;
+      ImVec2 knob = P(kx, ky);
+      float knobR = kStickR * 0.55f * scale;
+      dl->AddCircleFilled(knob, knobR, kAccentSoft);
+      dl->AddCircle(knob, knobR, kAccent, 0, 1.5f);
+    }
     ImGui::PopID();
   }
 

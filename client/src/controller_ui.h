@@ -26,6 +26,6 @@ class ControllerView {
   unsigned int texture_ = 0;
   int textureW_ = 0;
   int textureH_ = 0;
-  float svgW_ = 90.228722f;
-  float svgH_ = 87.326172f;
+  float svgW_ = 385.75027f;
+  float svgH_ = 368.56644f;
 };

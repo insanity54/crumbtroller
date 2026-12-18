@@ -306,8 +306,10 @@ void App::frame() {
 
   if (page_ == 0) {
     drawDashboard(effective);
-  } else {
+  } else if (page_ == 1) {
     drawChat(effective);
+  } else {
+    drawSetup(now);
   }
 
   if (!configError_.empty()) {
@@ -330,6 +332,8 @@ void App::drawNav() {
   if (ImGui::Selectable("Controller", page_ == 0, 0, ImVec2(94, 0))) page_ = 0;
   ImGui::SameLine(0, 4);
   if (ImGui::Selectable("Chat", page_ == 1, 0, ImVec2(58, 0))) page_ = 1;
+  ImGui::SameLine(0, 4);
+  if (ImGui::Selectable("Setup", page_ == 2, 0, ImVec2(64, 0))) page_ = 2;
   ImGui::SameLine(0, 12);
   if (serial_.isOpen()) {
     ImGui::TextColored(okColor(), "N64 link online");
@@ -535,9 +539,18 @@ void App::drawYoutubePanel() {
   }
   ImGui::EndChild();
 
+  ImGui::EndChild();
+}
+
+void App::drawSetup(double now) {
   ImGuiTreeNodeFlags oauthFlags = ImGuiTreeNodeFlags_SpanAvailWidth;
   if (!hasYoutubeToken()) oauthFlags |= ImGuiTreeNodeFlags_DefaultOpen;
-  if (ImGui::CollapsingHeader("OAuth setup", oauthFlags)) {
+  if (ImGui::CollapsingHeader("YouTube OAuth Setup", oauthFlags)) {
+    ImGui::TextUnformatted("YouTube chat integration needs a Google Cloud project with youtube API access.");
+    ImGui::SameLine(0, 4);
+    if (ImGui::Button("https://console.cloud.google.com/apis/dashboard")) {
+      SDL_OpenURL("https://console.cloud.google.com/apis/dashboard");
+    }
     ImGui::PushItemWidth(-104);
     if (ImGui::InputText("Client ID", &cfg_.clientId)) markDirty(now);
     if (ImGui::InputText("Client secret", &cfg_.clientSecret,
@@ -590,8 +603,6 @@ void App::drawYoutubePanel() {
     }
     ImGui::TextDisabled("OAuth tokens are stored in the local config file.");
   }
-
-  ImGui::EndChild();
 }
 
 void App::drawMappings(double now) {
