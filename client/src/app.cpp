@@ -371,13 +371,7 @@ void App::frame() {
   drawSerialBar();
   ImGui::Separator();
 
-  if (page_ == 0) {
-    drawDashboard(effective);
-  } else if (page_ == 1) {
-    drawChat(effective);
-  } else {
-    drawSetup(now);
-  }
+  drawWorkspace(effective, now);
 
   if (!configError_.empty()) {
     ImGui::TextColored(errorColor(), "Config: %s", configError_.c_str());
@@ -395,12 +389,56 @@ void App::frame() {
   if (dirty_ && (now - lastEdit_) > 1.0) saveConfig();
 }
 
+void App::drawWorkspace(ctrl::State effective, double now) {
+  const int visible = (showController_ ? 1 : 0) + (showChat_ ? 1 : 0) +
+                      (showSetup_ ? 1 : 0);
+  if (visible == 0) {
+    ImGui::TextDisabled("Enable a tab above to show a column.");
+    return;
+  }
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const float colW =
+      (std::max)(80.0f, (avail.x - spacing * static_cast<float>(visible - 1)) /
+                            static_cast<float>(visible));
+  const float colH = (std::max)(80.0f, avail.y);
+  bool first = true;
+  auto column = [&](const char *id, ImGuiWindowFlags flags) {
+    if (!first) ImGui::SameLine();
+    first = false;
+    ImGui::BeginChild(id, ImVec2(colW, colH), true,
+                      flags | ImGuiWindowFlags_NoMove);
+  };
+
+  if (showController_) {
+    column("##controllerColumn", ImGuiWindowFlags_NoScrollbar);
+    drawDashboard(effective);
+    ImGui::EndChild();
+  }
+  if (showChat_) {
+    column("##chatColumn", 0);
+    drawChat(effective);
+    ImGui::EndChild();
+  }
+  if (showSetup_) {
+    column("##setupColumn", 0);
+    drawSetup(now);
+    ImGui::EndChild();
+  }
+}
+
 void App::drawNav() {
-  if (ImGui::Selectable("Controller", page_ == 0, 0, ImVec2(94, 0))) page_ = 0;
+  if (ImGui::Selectable("Controller", showController_, 0, ImVec2(94, 0))) {
+    showController_ = !showController_;
+  }
   ImGui::SameLine(0, 4);
-  if (ImGui::Selectable("Chat", page_ == 1, 0, ImVec2(58, 0))) page_ = 1;
+  if (ImGui::Selectable("Chat", showChat_, 0, ImVec2(58, 0))) {
+    showChat_ = !showChat_;
+  }
   ImGui::SameLine(0, 4);
-  if (ImGui::Selectable("Setup", page_ == 2, 0, ImVec2(64, 0))) page_ = 2;
+  if (ImGui::Selectable("Setup", showSetup_, 0, ImVec2(64, 0))) {
+    showSetup_ = !showSetup_;
+  }
   ImGui::SameLine(0, 12);
   if (serial_.isOpen()) {
     ImGui::TextColored(okColor(), "N64 link online");

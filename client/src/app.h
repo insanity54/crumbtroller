@@ -44,6 +44,7 @@ class App {
 
   void drawNav();
   void drawSerialBar();
+  void drawWorkspace(ctrl::State effective, double now);
   void drawDashboard(ctrl::State effective);
   void drawChat(ctrl::State effective);
   void drawSetup(double now);
@@ -101,6 +102,8 @@ class App {
   double ytNextAttemptAt_ = 0.0;
   double videoIdEditAt_ = -1000.0;
 
-  int page_ = 0;
+  bool showController_ = true;
+  bool showChat_ = true;
+  bool showSetup_ = false;
   bool focused_ = true;
 };
