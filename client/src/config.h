@@ -36,6 +36,8 @@ struct AppConfig {
   // YouTube chat connection priority: false = web live chat first,
   // true = official OAuth Data API first. The other method is the fallback.
   bool youtubeApiFirst = false;
+  bool youtubeWebEnabled = true;
+  bool youtubeApiEnabled = true;
   // YouTube Data API quota budget (rolling 24h window, persisted).
   // Default project quota is 10,000 units/day; we budget 9,500 to leave
   // headroom for other tools sharing the same GCP project.

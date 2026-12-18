@@ -63,6 +63,8 @@ bool App::init(std::string configPath, cfg::AppConfig config, std::string &error
   youtube_.setToken(yt::Token{cfg_.accessToken, cfg_.refreshToken, cfg_.tokenExpiry});
   youtube_.setQuota(yt::Quota{cfg_.quotaWindowStart, cfg_.quotaUsed});
   youtube_.setPreferApi(cfg_.youtubeApiFirst);
+  youtube_.setWebEnabled(cfg_.youtubeWebEnabled);
+  youtube_.setApiEnabled(cfg_.youtubeApiEnabled);
   if (!controller_.init(error)) return false;
   return true;
 }
@@ -482,11 +484,27 @@ void App::drawYoutubePanel() {
                                                                : "connecting...");
     ImGui::TextColored(c, "%s", label);
   } else {
-    bool preferApi = youtube_.preferApi();
-    colorSquare(preferApi ? apiColor() : webColor());
-    ImGui::SameLine(0, 4);
-    ImGui::TextDisabled("%s priority%s", preferApi ? "official API" : "web chat",
-                        hasYoutubeToken() ? " · authorized" : "");
+    const bool webOn = youtube_.webEnabled();
+    const bool apiOn = youtube_.apiEnabled();
+    const bool preferApi = youtube_.preferApi();
+    int primary = -1;
+    if (preferApi) {
+      if (apiOn) primary = 2;
+      else if (webOn) primary = 1;
+    } else {
+      if (webOn) primary = 1;
+      else if (apiOn) primary = 2;
+    }
+    if (primary < 0) {
+      colorSquare(dimColor());
+      ImGui::SameLine(0, 4);
+      ImGui::TextDisabled("no chat methods enabled");
+    } else {
+      colorSquare(primary == 2 ? apiColor() : webColor());
+      ImGui::SameLine(0, 4);
+      ImGui::TextDisabled("%s priority%s", primary == 2 ? "official API" : "web chat",
+                          hasYoutubeToken() ? " · authorized" : "");
+    }
   }
 
   ImGui::SetNextItemWidth(-112);
@@ -551,30 +569,76 @@ void App::drawYoutubePanel() {
 
 void App::drawSetup(double now) {
   ImGui::TextUnformatted("YouTube chat connection priority");
-  ImGui::TextDisabled("The primary method is tried first; the other is used as fallback.");
-  bool preferApi = cfg_.youtubeApiFirst;
-  colorSquare(webColor());
-  ImGui::SameLine(0, 6);
-  if (ImGui::RadioButton("Web live chat (green) · primary · no OAuth, 0 API quota",
-                         !preferApi)) {
-    if (preferApi) {
-      cfg_.youtubeApiFirst = false;
-      youtube_.setPreferApi(false);
+  ImGui::TextDisabled("Drag rows to reorder. Disabled methods are never used.");
+  enum ChatMethod { kWebMethod = 0, kApiMethod = 1 };
+  const int order[2] = {cfg_.youtubeApiFirst ? kApiMethod : kWebMethod,
+                        cfg_.youtubeApiFirst ? kWebMethod : kApiMethod};
+  const float rowH = ImGui::GetFrameHeight() + 8.0f;
+  const float rowW = ImGui::GetContentRegionAvail().x;
+  for (int rank = 0; rank < 2; ++rank) {
+    const int method = order[rank];
+    ImGui::PushID(method);
+    const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+    ImGui::Selectable("##methodrow", false, ImGuiSelectableFlags_AllowOverlap,
+                      ImVec2(rowW, rowH));
+    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
+      ImGui::SetDragDropPayload("YOUTUBE_CHAT_METHOD", &method, sizeof(method));
+      ImGui::TextUnformatted(method == kWebMethod ? "Web live chat"
+                                                  : "Official Data API");
+      ImGui::EndDragDropSource();
+    }
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload *payload =
+              ImGui::AcceptDragDropPayload("YOUTUBE_CHAT_METHOD")) {
+        const int from = *static_cast<const int *>(payload->Data);
+        if (from != method) {
+          cfg_.youtubeApiFirst = !cfg_.youtubeApiFirst;
+          youtube_.setPreferApi(cfg_.youtubeApiFirst);
+          markDirty(now);
+        }
+      }
+      ImGui::EndDragDropTarget();
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(rowStart.x + 8.0f, rowStart.y + 4.0f));
+    ImGui::TextDisabled("::");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drag to reorder priority");
+    ImGui::SameLine(0, 8);
+    bool enabled = method == kWebMethod ? cfg_.youtubeWebEnabled
+                                        : cfg_.youtubeApiEnabled;
+    if (ImGui::Checkbox("##enabled", &enabled)) {
+      if (method == kWebMethod) {
+        cfg_.youtubeWebEnabled = enabled;
+        youtube_.setWebEnabled(enabled);
+      } else {
+        cfg_.youtubeApiEnabled = enabled;
+        youtube_.setApiEnabled(enabled);
+      }
       markDirty(now);
     }
-  }
-  colorSquare(apiColor());
-  ImGui::SameLine(0, 6);
-  if (ImGui::RadioButton("Official Data API (blue) · primary · OAuth, budgeted quota",
-                         preferApi)) {
-    if (!preferApi) {
-      cfg_.youtubeApiFirst = true;
-      youtube_.setPreferApi(true);
-      markDirty(now);
+    ImGui::SameLine(0, 8);
+    const ImVec4 color = method == kWebMethod ? webColor() : apiColor();
+    colorSquare(enabled ? color
+                        : ImVec4(color.x, color.y, color.z, 0.35f));
+    ImGui::SameLine(0, 8);
+    ImGui::TextDisabled("%d", rank + 1);
+    ImGui::SameLine(0, 8);
+    const char *name = method == kWebMethod ? "Web live chat"
+                                            : "Official Data API";
+    const char *detail = method == kWebMethod
+                             ? "green · no OAuth, 0 API quota"
+                             : "blue · OAuth, budgeted quota";
+    if (enabled) {
+      ImGui::TextColored(color, "%s", name);
+      ImGui::SameLine(0, 6);
+      ImGui::TextDisabled("%s", detail);
+    } else {
+      ImGui::TextDisabled("%s · %s · disabled", name, detail);
     }
+    ImGui::SetCursorScreenPos(ImVec2(rowStart.x, rowStart.y + rowH + 4.0f));
+    ImGui::PopID();
   }
-  ImGui::TextDisabled("Fallback: %s. Priority changes apply on the next Connect.",
-                      preferApi ? "web live chat (green)" : "official Data API (blue)");
+  ImGui::TextDisabled("Priority and enable changes apply on the next Connect.");
   ImGui::Spacing();
 
   ImGuiTreeNodeFlags oauthFlags = ImGuiTreeNodeFlags_SpanAvailWidth;

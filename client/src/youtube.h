@@ -77,9 +77,13 @@ class Client {
   std::string authUrl() const;
 
   // Connection priority: false tries YouTube web chat first, true tries the
-  // official OAuth Data API first. The other method is used as fallback.
+  // official OAuth Data API first. The other enabled method is the fallback.
   void setPreferApi(bool preferApi) { preferApi_.store(preferApi); }
   bool preferApi() const { return preferApi_.load(); }
+  void setWebEnabled(bool enabled) { webEnabled_.store(enabled); }
+  bool webEnabled() const { return webEnabled_.load(); }
+  void setApiEnabled(bool enabled) { apiEnabled_.store(enabled); }
+  bool apiEnabled() const { return apiEnabled_.load(); }
 
   void connect(const std::string &videoId, const Credentials &creds);
   void disconnect();
@@ -117,6 +121,8 @@ class Client {
   std::atomic<bool> authBusy_{false};
   std::atomic<bool> chatRunning_{false};
   std::atomic<bool> preferApi_{false};
+  std::atomic<bool> webEnabled_{true};
+  std::atomic<bool> apiEnabled_{true};
   std::atomic<int> chatTransport_{0};
   std::atomic<bool> authStop_{false};
   std::atomic<bool> chatStop_{false};

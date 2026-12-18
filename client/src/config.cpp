@@ -125,6 +125,10 @@ bool load(AppConfig &config, const std::string &path, std::string &error) {
     else if (key == "token_expiry") config.tokenExpiry = std::atoll(value.c_str());
     else if (key == "youtube_api_first")
       config.youtubeApiFirst = (value == "1" || value == "true" || value == "api");
+    else if (key == "youtube_web_enabled")
+      config.youtubeWebEnabled = !(value == "0" || value == "false" || value == "off");
+    else if (key == "youtube_api_enabled")
+      config.youtubeApiEnabled = !(value == "0" || value == "false" || value == "off");
     else if (key == "quota_window_start") config.quotaWindowStart = std::atoll(value.c_str());
     else if (key == "quota_used") config.quotaUsed = (std::max)(0, std::atoi(value.c_str()));
     else if (key == "window_w") config.windowW = (std::max)(360, std::atoi(value.c_str()));
@@ -173,6 +177,8 @@ bool save(const AppConfig &config, const std::string &path, std::string &error) 
     out << "refresh_token=" << util::escapeField(config.refreshToken) << "\n";
     out << "token_expiry=" << config.tokenExpiry << "\n";
     out << "youtube_api_first=" << (config.youtubeApiFirst ? 1 : 0) << "\n";
+    out << "youtube_web_enabled=" << (config.youtubeWebEnabled ? 1 : 0) << "\n";
+    out << "youtube_api_enabled=" << (config.youtubeApiEnabled ? 1 : 0) << "\n";
     out << "quota_window_start=" << config.quotaWindowStart << "\n";
     out << "quota_used=" << config.quotaUsed << "\n";
     out << "window_w=" << config.windowW << "\n";

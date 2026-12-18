@@ -1350,14 +1350,23 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
     }
   } finish{chatRunning_, chatTransport_};
 
+  const bool webOn = webEnabled_.load();
+  const bool apiOn = apiEnabled_.load();
+  if (!webOn && !apiOn) {
+    setChatStatus("No YouTube chat methods enabled. Enable one in Setup.");
+    return;
+  }
+
   std::string webError;
   std::string apiError;
 
   auto tryWeb = [&]() -> bool {
+    if (!webOn) return false;
     chatTransport_.store(static_cast<int>(Transport::Web));
     return tryInnerTubeChat(videoId, webError);
   };
   auto tryApi = [&]() -> bool {
+    if (!apiOn) return false;
     if (token.accessToken.empty() && token.refreshToken.empty()) {
       apiError = "not authorized";
       return false;
@@ -1378,8 +1387,8 @@ void Client::chatWorker(std::string videoId, Credentials creds, Token token) {
   if (chatStop_.load()) return;
 
   std::string msg = "YouTube chat unavailable";
-  if (!webError.empty()) msg += " · web: " + webError;
-  if (!apiError.empty()) {
+  if (webOn && !webError.empty()) msg += " · web: " + webError;
+  if (apiOn && !apiError.empty()) {
     msg += " · API: " + apiError;
     if (apiError == "not authorized") msg += " (authorize for API fallback)";
   }
